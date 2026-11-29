@@ -15,10 +15,11 @@ import Scoreboard from './pages/Scoreboard';
 import Health from './pages/Health';
 import Recommended from './pages/Recommended';
 import Slip from './pages/Slip';
+import Channel from './pages/Channel';
 import Profile from './pages/Profile';
 
 const SIDE = [
-  ['/', 'home', 'Home'], ['/fixtures', 'calendar', 'Matches'], ['/recommended', 'spark', 'Recommended'], ['/slip', 'results', 'Daily slip'], ['/ai', 'chart', 'All picks'],
+  ['/', 'home', 'Home'], ['/fixtures', 'calendar', 'Matches'], ['/recommended', 'spark', 'Recommended'], ['/slip', 'results', 'Daily slip'], ['/channel', 'news', 'Channel slips'], ['/ai', 'chart', 'All picks'],
   ['/leagues', 'trophy', 'Leagues'], ['/teams', 'shield', 'Teams'], ['/scoreboard', 'results', 'Scoreboard'], ['/settings', 'gear', 'Settings'],
 ];
 const BOTTOM = [['/', 'home', 'Home'], ['/fixtures', 'calendar', 'Matches'], ['/recommended', 'spark', 'Picks'], ['/scoreboard', 'results', 'Record'], ['/profile', 'user', 'Profile']];
@@ -68,6 +69,7 @@ function Route({ route }) {
     case 'ai': return <Analyst />;
     case 'recommended': return <Recommended />;
     case 'slip': return <Slip />;
+    case 'channel': return <Channel />;
     case 'scoreboard': return <Scoreboard />;
     case 'health': return <Health />;
     case 'profile': case 'settings': return <Profile settings={a === 'settings'} />;

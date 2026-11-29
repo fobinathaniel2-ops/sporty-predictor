@@ -352,13 +352,14 @@ route('GET', /^\/api\/ai-test$/, async () => {
   return ai.diagnose();
 });
 
-/** Slips are frozen at kick-off: a pick that was on today's slip stays on it (with its result) after its match starts. */
-const SLIP_KEEP = 21;
-function slipFor(from, to, base) {
+/** Slips are frozen at kick-off: a pick that was on today's slip stays on it (with its result) after its match starts.
+ *  Stored through the small preference store (not the main data), because web requests never write the main data when hosted. */
+const SLIP_KEEP = 30;
+const slipKey = (from) => `slip:${from}`;
+async function slipFor(from, to, base) {
   const dd = d(), now = Date.now();
-  const store = dd.meta.slips || (dd.meta.slips = {});
   const live = new Date(from).getTime() <= now && now < new Date(to).getTime();
-  const saved = store[from] || [];
+  const saved = ((await dbm.prefs.get(slipKey(from))) || {}).list || [];
   const byId = (id) => dd.matches[id];
   const kept = saved.filter((x) => { const m = byId(x.matchId); return m && (m.status !== 'SCHEDULED' || new Date(m.date).getTime() <= now); });
   const keptIds = new Set(kept.map((x) => x.matchId));
@@ -366,31 +367,38 @@ function slipFor(from, to, base) {
   const all = [...kept, ...fresh];
   if (live) {
     const next = all.map((x) => ({ matchId: x.matchId, league: x.league, date: x.date, home: x.home, away: x.away, homeCrest: x.homeCrest, awayCrest: x.awayCrest, pick: x.pick, p: x.p, odds: x.odds, confidence: x.confidence, aiAgrees: x.aiAgrees, history: x.history }));
-    if (JSON.stringify(next) !== JSON.stringify(saved)) { store[from] = next; for (const k of Object.keys(store).sort().slice(0, -SLIP_KEEP)) delete store[k]; dbm.save(); }
+    if (JSON.stringify(next) !== JSON.stringify(saved.map(({ updatedAt, ...r }) => r))) {
+      await dbm.prefs.set(slipKey(from), { list: next });
+      const idx = ((await dbm.prefs.get('slip:index')) || {}).days || [];
+      if (!idx.includes(from)) await dbm.prefs.set('slip:index', { days: [...idx, from].sort().slice(-SLIP_KEEP) });
+    }
   }
   const picks = all.map((x) => {
     const m = byId(x.matchId), done = m && m.status === 'FINISHED' && m.ft;
     return { ...x, started: !!(m && m.status !== 'SCHEDULED'), live: m?.status === 'LIVE', ft: done ? m.ft : null, result: done ? engine.settleId(x.pick, m.ft, m.ht) : null };
   });
-  // the day's slip is every pick, strongest first; started ones keep their place
   picks.sort((a, b) => b.p - a.p);
   const ids = picks.map((x) => x.matchId), comb = picks.reduce((a, x) => a * x.p, 1);
   return { ...base, picks, slip: { ids, combined: ids.length ? +comb.toFixed(4) : null, odds: ids.length ? +(1 / comb).toFixed(2) : null,
     won: picks.filter((x) => x.result === true).length, lost: picks.filter((x) => x.result === false).length, pending: picks.filter((x) => x.result === null).length } };
 }
-route('GET', /^\/api\/recommended$/, (req, res, p, q) => {
+route('GET', /^\/api\/recommended$/, async (req, res, p, q) => {
   const from = new Date(q.from), to = new Date(q.to);
   if (isNaN(from) || isNaN(to) || to <= from || to - from > 36 * 3600e3) throw new HttpError(400, 'from/to must be an ISO range of at most 36 hours');
   const base = require('./recommend').recommend(d(), { from: from.toISOString(), to: to.toISOString(), includeDemo: pipeline.isDemo() });
-  return slipFor(from.toISOString(), to.toISOString(), base);
+  return await slipFor(from.toISOString(), to.toISOString(), base);
 });
-route('GET', /^\/api\/accuracy$/, () => {
+route('GET', /^\/api\/accuracy$/, async () => {
   const a = accuracy.compute(d(), { includeDemo: pipeline.isDemo() });
   // slip record: a past day's slip wins only if every pick won; days with an unsettled pick are not counted yet
-  const rows = Object.entries(d().meta.slips || {}).filter(([from]) => new Date(from).getTime() + 24 * 3600e3 < Date.now()).map(([from, list]) => {
+  const days = (((await dbm.prefs.get('slip:index')) || {}).days || []).filter((from) => new Date(from).getTime() + 24 * 3600e3 < Date.now());
+  const rows = [];
+  for (const from of days) {
+    const list = ((await dbm.prefs.get(slipKey(from))) || {}).list || [];
     const rs = list.map((x) => { const m = d().matches[x.matchId]; return m && m.status === 'FINISHED' && m.ft ? engine.settleId(x.pick, m.ft, m.ht) : null; });
-    return { day: from.slice(0, 10), picks: list.length, won: rs.filter((r) => r === true).length, settled: rs.every((r) => r !== null), allWon: rs.every((r) => r === true) };
-  }).filter((r) => r.picks && r.settled).sort((x, y) => (x.day < y.day ? 1 : -1));
+    if (list.length && rs.every((r) => r !== null)) rows.push({ day: from.slice(0, 10), picks: list.length, won: rs.filter((r) => r === true).length, allWon: rs.every((r) => r === true) });
+  }
+  rows.sort((x, y) => (x.day < y.day ? 1 : -1));
   a.slips = { days: rows.length, daysWon: rows.filter((r) => r.allWon).length, picks: rows.reduce((x, r) => x + r.picks, 0), picksWon: rows.reduce((x, r) => x + r.won, 0), recent: rows.slice(0, 14) };
   return a;
 });
@@ -419,6 +427,39 @@ route('PUT', /^\/api\/prefs$/, async (req, res, p, q, body) => { limit(req, 'pre
   if (rec) await dbm.push.set(id, { ...rec, prefs: { favTeams: v.favTeams, favLeagues: v.favLeagues, notify: v.notify } }).catch(() => {});
   return v; });
 
+
+/* ---------------------------------------------------------------------------------------------- channel slips ------ */
+// Slips from the owner's Telegram channel, added by the owner (the site cannot read a private channel). Only odds of 200 or more are shown.
+const MIN_CHANNEL_ODDS = 200;
+const adminOk = (req) => {
+  const key = process.env.ADMIN_KEY || process.env.CRON_SECRET;
+  if (!key) throw new HttpError(503, 'Set ADMIN_KEY (or CRON_SECRET) on the server to add channel slips');
+  const given = Buffer.from(String(req.headers['x-admin-key'] || '')), want = Buffer.from(key);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(401, 'Wrong admin key');
+};
+const chanList = async () => (((await dbm.prefs.get('channel-slips')) || {}).list || []);
+route('GET', /^\/api\/channel-slips$/, async () => {
+  const list = (await chanList()).filter((x) => x.odds >= MIN_CHANNEL_ODDS).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 40);
+  return { minOdds: MIN_CHANNEL_ODDS, telegram: process.env.TELEGRAM_URL || null, slips: list };
+});
+route('PUT', /^\/api\/channel-slips$/, async (req, res, p, q, body) => {
+  adminOk(req); limit(req, 'chan', 60, HOUR);
+  const list = await chanList();
+  if (body?.op === 'delete') {
+    const next = list.filter((x) => x.id !== String(body.id));
+    await dbm.prefs.set('channel-slips', { list: next }); return { ok: true, count: next.length };
+  }
+  const code = String(body?.code || '').trim().toUpperCase();
+  if (code && !/^[A-Z0-9]{4,12}$/.test(code)) throw new HttpError(400, 'Booking code must be 4 to 12 letters or numbers');
+  const odds = Number(String(body?.odds || '').replace(/,/g, ''));
+  if (!(odds >= 1) || odds > 1e7) throw new HttpError(400, 'Enter the total odds as a number');
+  if (odds < MIN_CHANNEL_ODDS) throw new HttpError(400, `Only slips with total odds of ${MIN_CHANNEL_ODDS} or more are shown, so this one was not added`);
+  const selections = String(body?.selections || '').split('\n').map((x) => x.trim().slice(0, 160)).filter(Boolean).slice(0, 60);
+  const rec = { id: crypto.randomBytes(6).toString('hex'), code, odds: +odds.toFixed(2), selections, note: String(body?.note || '').trim().slice(0, 200), at: new Date().toISOString() };
+  const next = [rec, ...list].slice(0, 80);
+  await dbm.prefs.set('channel-slips', { list: next });
+  return { ok: true, slip: rec };
+});
 
 /* ------------------------------------------------------------------------------------------------- notifications ---- */
 

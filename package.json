@@ -1,6 +1,6 @@
 {
   "name": "sporty-predictor",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Real football data + statistics + Gemini pick selection with verified accuracy tracking",
   "main": "server.js",
   "scripts": {
