@@ -41,7 +41,9 @@ Browsers need HTTPS for push: the Vercel address works; on Termux alerts work in
 - Model v4 (team stats): opponent-adjusted attack/defence, rest days and congestion, team style rates (clean sheets, BTTS, 3+ goal games). Switch off with `MODEL_TEAMSTATS=off`.
 - Daily slip is frozen at kick-off, shows won/lost per pick, and the Scoreboard keeps a slip record.
 
-## v10.1: channel slips
-- `#/channel` shows slips with total odds of 200 or more. The site cannot read a private Telegram channel, so the owner adds them on that page.
-- Set `ADMIN_KEY` (or reuse `CRON_SECRET`) on the server; optional `TELEGRAM_URL` shows a "Join the channel" button.
-- Daily slips are now saved through the preference store, so they persist on Vercel.
+## v10.1
+- Daily slips are saved through the preference store, so they persist on Vercel.
+
+## v10.2: safer recommended picks
+- Recommended picks are calibrated against the site's own verified results (every finished match tests every safe market), need 8+ matches of data for both teams, and are dropped if recent form or Gemini points the other way.
+- Channel slips were removed.

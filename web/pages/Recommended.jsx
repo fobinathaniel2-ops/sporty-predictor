@@ -32,6 +32,7 @@ function Card({ x, onNext, onPrev, i, n, inSlip }) {
       </div>
       <div className="row wrap" style={{ justifyContent: 'center', gap: 6, marginTop: 12 }}>
         {x.aiAgrees ? <Tag kind="ai">✦ Gemini agrees</Tag> : <Tag>Statistics only</Tag>}
+        {x.rawP != null && Math.abs(x.rawP - x.p) > 0.01 && <Tag>Model said {pct(x.rawP)}, lowered by our past results</Tag>}
         {x.history && <Tag>Similar picks so far: {Math.round(x.history.actual)}% won ({x.history.n})</Tag>}
       </div>
       <div className="row" style={{ justifyContent: 'center', gap: 8, marginTop: 16 }}>
@@ -65,7 +66,7 @@ export default function Recommended() {
                 <Card x={r.picks[k]} i={k} n={n} onNext={() => setI(Math.min(n - 1, k + 1))} onPrev={() => setI(Math.max(0, k - 1))} />
                 <p className="xs muted" style={{ textAlign: 'center' }}>{k + 1} of {n} · swipe or use the arrows</p>
               </>}
-            <Note info>Only matches that have not started are shown, from {r.considered} checked. Picks use simple markets where our chance is {Math.round(r.minP * 100)}% or more{r.overconfident ? ' (the bar was raised because our past percentages ran higher than our real results)' : ''}.{r.history.verified ? ` Our overall verified hit rate so far is ${Math.round(r.history.hitRate)}% over ${r.history.verified} picks.` : ''}</Note>
+            <Note info>Only matches that have not started are shown, from {r.considered} checked. Picks use simple markets and must clear {Math.round(r.minP * 100)}% {r.calibrated ? `after being checked against ${r.calibrationMatches} of our own finished matches` : '(we need about 40 finished matches before we can check the model against its own record)'}. Both teams need 8+ matches of data, recent form must not point the other way, and Gemini must not disagree.{r.history.verified ? ` Our overall verified hit rate so far is ${Math.round(r.history.hitRate)}% over ${r.history.verified} picks.` : ''}</Note>
             <Note>A recommended pick is the model's safest option, not a sure thing. Safer picks pay lower odds, and some will still lose. Never stake more than you can afford to lose. 18+ only.</Note>
           </>);
       }}</Async>

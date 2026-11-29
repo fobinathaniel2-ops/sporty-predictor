@@ -8,6 +8,7 @@
  * over-confident. If few matches qualify, the list is short (or empty) instead of padded.
  */
 const accuracy = require('./accuracy');
+const engine = require('./engine');
 
 // Simple, low-noise markets only (no correct score, HT/FT, BTTS, early payout).
 const SAFE = new Set(['1', '2', '1X', 'X2', '12', 'DNB 1', 'DNB 2', 'Over 0.5', 'Over 1.5', 'Under 3.5', 'Under 4.5', 'Under 5.5', 'Home Over 0.5', 'Away Over 0.5', 'AH Home +1.5', 'AH Away +1.5', 'Goals 0-1', 'BTTS Yes', 'BTTS No']);
@@ -15,8 +16,17 @@ SAFE.delete('Goals 0-1'); // a low-scoring pick is never 'safe'
 // If the AI's pick is on the left, it also backs everything listed on the right.
 const IMPLIES = { 1: ['1X', '12', 'DNB 1'], 2: ['X2', '12', 'DNB 2'], 'DNB 1': ['1X'], 'DNB 2': ['X2'], 'Over 2.5': ['Over 1.5', 'Over 0.5'], 'Over 1.5': ['Over 0.5'], 'Under 2.5': ['Under 3.5', 'Under 4.5'], 'Under 3.5': ['Under 4.5'] };
 const SIDE = { 1: 'H', '1X': 'H', 'DNB 1': 'H', 2: 'A', X2: 'A', 'DNB 2': 'A' }; // which team a pick backs
-const BASE_MIN = 0.72, MAX_P = 0.93, MAX_PICKS = 60;
+const BASE_MIN = 0.76, MAX_P = 0.93, MAX_PICKS = 60; // minimum chance a pick must have AFTER calibration
+const MIN_PLAYED = 8; // both teams need at least this many matches in our data
+const K_POOL = 30, K_ID = 20, MIN_HISTORY = 40;
 
+// Opposite goals directions: Gemini says Over a, we say Under b (or the reverse) with b <= a + 1
+const goalsConflict = (x, y) => {
+  const px = /^(Over|Under) (\d)\.5$/.exec(x), py = /^(Over|Under) (\d)\.5$/.exec(y);
+  if (!px || !py || px[1] === py[1]) return false;
+  const over = px[1] === 'Over' ? +px[2] : +py[2], under = px[1] === 'Under' ? +px[2] : +py[2];
+  return under <= over + 1;
+};
 const agrees = (bestId, id) => bestId === id || (IMPLIES[bestId] || []).includes(id);
 
 /** How far our verified hit rate falls short of the probabilities we claimed (0 when not enough history). */
@@ -43,8 +53,45 @@ function weakMarkets(d) {
   return new Set(Object.entries(t).filter(([, x]) => x.n >= 10 && x.hit / x.n < x.sum / x.n - 0.08).map(([id]) => id));
 }
 
+/**
+ * Calibration from our own verified history. Every finished match with a stored prediction is a test of EVERY safe
+ * market (not just the one that was picked), so there is plenty of data. For a market id and a stated chance p we ask:
+ * how often did similar chances really happen? The result is pulled toward p when there is little data and can only
+ * lower a chance a little more than it can raise it, so the site never becomes more confident than the model.
+ */
+function buildCalibration(d, includeDemo) {
+  const pool = {}, per = {};
+  let matches = 0;
+  for (const p of Object.values(d.predictions)) {
+    const m = d.matches[p.matchId];
+    if (!p.pm || !m || !m.ft || p.late || p.web || p.void) continue;
+    if (!includeDemo && d.leagues[m.league]?.demo) continue;
+    matches++;
+    for (const id of SAFE) {
+      const v = p.pm[id];
+      if (v == null || v < 0.5) continue;
+      const r = engine.settleId(id, m.ft, m.ht);
+      if (r === null) continue;
+      const b = Math.min(9, Math.floor(v * 20)); // 5%-wide buckets
+      const a = pool[b] || (pool[b] = { n: 0, hit: 0 }); a.n++; if (r) a.hit++;
+      const x = per[id] || (per[id] = { n: 0, hit: 0, sum: 0 }); x.n++; x.sum += v; if (r) x.hit++;
+    }
+  }
+  const enough = matches >= MIN_HISTORY;
+  const cal = (id, v) => {
+    if (!enough) return v;
+    const b = Math.min(9, Math.floor(v * 20)), a = pool[b];
+    let c = a ? (a.hit + K_POOL * v) / (a.n + K_POOL) : v;       // how often chances like this come true
+    const x = per[id];
+    if (x) c += (x.hit - x.sum) / (x.n + K_ID);                    // this market's own bias (can be negative or positive)
+    return Math.min(v + 0.03, Math.max(v - 0.3, c));
+  };
+  return { cal, enough, matches };
+}
+
 function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
   const weak = weakMarkets(d);
+  const C = buildCalibration(d, includeDemo);
   const acc = accuracy.compute(d, { includeDemo });
   const oc = overconfidence(acc);
   const minP = Math.min(0.85, BASE_MIN + oc.gap);
@@ -60,22 +107,30 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
     if (!includeDemo && d.leagues[m.league]?.demo) continue;
     considered++;
     if (p.confidence === 'Low') continue; // too little data, or the model is not clear
+    const pl = p.context?.played;
+    if (pl && Math.min(pl.home || 0, pl.away || 0) < MIN_PLAYED) continue; // young season / new team: not enough to trust
     let best = null;
     for (const id of SAFE) {
       if (weak.has(id)) continue;
-      const v = p.pm[id];
-      if (v == null || v < minP || v > MAX_P) continue;
-      if (!best || v > best.p) best = { id, p: v };
+      const raw = p.pm[id];
+      if (raw == null || raw > MAX_P) continue;
+      const v = C.cal(id, raw);
+      if (v < minP) continue;
+      if (!best || v > best.p) best = { id, p: v, raw };
     }
     if (!best) continue;
-    const aiAgrees = p.best?.source === 'ai' && agrees(p.best.id, best.id);
-    const aiDisagrees = p.best?.source === 'ai' && SIDE[p.best.id] && SIDE[best.id] && SIDE[p.best.id] !== SIDE[best.id];
-    if (aiDisagrees) continue; // two methods disagree: not a safe pick
+    // a second, independent signal: recent results must not point the other way
+    const f = p.context?.form, side = SIDE[best.id];
+    if (side && f && f.home != null && f.away != null && (side === 'H' ? f.away - f.home : f.home - f.away) >= 0.8) continue;
+    // Gemini must not contradict the pick (different team, or opposite goals direction)
+    const ai = p.best?.source === 'ai' ? p.best.id : null;
+    if (ai && ((SIDE[ai] && side && SIDE[ai] !== side) || goalsConflict(ai, best.id))) continue;
+    const aiAgrees = !!ai && agrees(ai, best.id);
     const band = (acc.calibration || []).find((b) => best.p >= parseInt(b.range, 10) / 100 && best.p < (parseInt(String(b.range).split('-')[1], 10) / 100 || 1));
     picks.push({
       matchId: m.id, league: d.leagues[m.league]?.name || m.league, date: m.date,
       home: m.home.name, away: m.away.name, homeCrest: m.home.crest || null, awayCrest: m.away.crest || null,
-      pick: best.id, p: best.p, odds: +(1 / best.p).toFixed(2), confidence: p.confidence,
+      pick: best.id, p: best.p, rawP: best.raw, odds: +(1 / best.p).toFixed(2), confidence: p.confidence,
       aiAgrees, score: best.p + (aiAgrees ? 0.04 : 0) + (p.confidence === 'High' ? 0.02 : 0),
       history: band && band.n >= 10 ? { n: band.n, actual: band.actual } : null,
     });
@@ -86,7 +141,7 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
   const comb = picks.reduce((a, x) => a * x.p, 1);
   return {
     slip: { ids: slip, combined: slip.length ? +comb.toFixed(4) : null, odds: slip.length ? +(1 / comb).toFixed(2) : null },
-    from, to, considered, minP, droppedMarkets: [...weak], overconfident: oc.gap > 0.03, history: { verified: acc.best.total, hitRate: acc.best.accuracy },
+    from, to, considered, minP, calibrated: C.enough, calibrationMatches: C.matches, droppedMarkets: [...weak], overconfident: oc.gap > 0.03, history: { verified: acc.best.total, hitRate: acc.best.accuracy },
     picks: picks.slice(0, MAX_PICKS).map(({ score, ...x }) => x),
   };
 }

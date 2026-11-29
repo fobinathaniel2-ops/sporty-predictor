@@ -428,39 +428,6 @@ route('PUT', /^\/api\/prefs$/, async (req, res, p, q, body) => { limit(req, 'pre
   return v; });
 
 
-/* ---------------------------------------------------------------------------------------------- channel slips ------ */
-// Slips from the owner's Telegram channel, added by the owner (the site cannot read a private channel). Only odds of 200 or more are shown.
-const MIN_CHANNEL_ODDS = 200;
-const adminOk = (req) => {
-  const key = process.env.ADMIN_KEY || process.env.CRON_SECRET;
-  if (!key) throw new HttpError(503, 'Set ADMIN_KEY (or CRON_SECRET) on the server to add channel slips');
-  const given = Buffer.from(String(req.headers['x-admin-key'] || '')), want = Buffer.from(key);
-  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(401, 'Wrong admin key');
-};
-const chanList = async () => (((await dbm.prefs.get('channel-slips')) || {}).list || []);
-route('GET', /^\/api\/channel-slips$/, async () => {
-  const list = (await chanList()).filter((x) => x.odds >= MIN_CHANNEL_ODDS).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 40);
-  return { minOdds: MIN_CHANNEL_ODDS, telegram: process.env.TELEGRAM_URL || null, slips: list };
-});
-route('PUT', /^\/api\/channel-slips$/, async (req, res, p, q, body) => {
-  adminOk(req); limit(req, 'chan', 60, HOUR);
-  const list = await chanList();
-  if (body?.op === 'delete') {
-    const next = list.filter((x) => x.id !== String(body.id));
-    await dbm.prefs.set('channel-slips', { list: next }); return { ok: true, count: next.length };
-  }
-  const code = String(body?.code || '').trim().toUpperCase();
-  if (code && !/^[A-Z0-9]{4,12}$/.test(code)) throw new HttpError(400, 'Booking code must be 4 to 12 letters or numbers');
-  const odds = Number(String(body?.odds || '').replace(/,/g, ''));
-  if (!(odds >= 1) || odds > 1e7) throw new HttpError(400, 'Enter the total odds as a number');
-  if (odds < MIN_CHANNEL_ODDS) throw new HttpError(400, `Only slips with total odds of ${MIN_CHANNEL_ODDS} or more are shown, so this one was not added`);
-  const selections = String(body?.selections || '').split('\n').map((x) => x.trim().slice(0, 160)).filter(Boolean).slice(0, 60);
-  const rec = { id: crypto.randomBytes(6).toString('hex'), code, odds: +odds.toFixed(2), selections, note: String(body?.note || '').trim().slice(0, 200), at: new Date().toISOString() };
-  const next = [rec, ...list].slice(0, 80);
-  await dbm.prefs.set('channel-slips', { list: next });
-  return { ok: true, slip: rec };
-});
-
 /* ------------------------------------------------------------------------------------------------- notifications ---- */
 
 route('GET', /^\/api\/notifications$/, (req, res, p, q) => {

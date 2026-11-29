@@ -145,13 +145,6 @@ const accuracy = require('./accuracy');
     await dbm.prefs.set(`slip:${from}`, { list: [{ matchId: fin.id, league: 'L', date: fin.date, home: 'H', away: 'A', pick: 'Over 0.5', p: 0.9, odds: 1.11, confidence: 'High', aiAgrees: false, history: null }] });
     const r2 = (await get(`/api/recommended?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)).body;
     const kept = r2.picks.find((x) => x.matchId === fin.id);
-    process.env.ADMIN_KEY = 'secret-admin-key';
-    const put = (b, key) => fetch(base + '/api/channel-slips', { method: 'PUT', headers: { 'content-type': 'application/json', ...(key ? { 'x-admin-key': key } : {}) }, body: JSON.stringify(b) });
-    assert.strictEqual((await put({ code: 'ABC123', odds: 250, selections: 'A v B: Home' })).status, 401, 'adding needs the admin key');
-    assert.strictEqual((await put({ code: 'ABC123', odds: 12, selections: 'A v B: Home' }, 'secret-admin-key')).status, 400, 'odds below 200 are rejected');
-    assert.strictEqual((await put({ code: 'bad code!', odds: 250 }, 'secret-admin-key')).status, 400);
-    assert.strictEqual((await put({ code: 'abc123', odds: '1,250.5', selections: 'A v B: Home\nC v D: Over 2.5' }, 'secret-admin-key')).status, 200);
-    const cs = (await get('/api/channel-slips')).body; assert(cs.slips.length === 1 && cs.slips[0].odds === 1250.5 && cs.slips[0].code === 'ABC123' && cs.slips[0].selections.length === 2);
     assert(kept && kept.started && kept.result === engine.settleId('Over 0.5', fin.ft, fin.ht), 'a started pick stays on the slip with its result');
   }
   const an = (await get('/api/analyst')).body; assert(an.picks.length > 0);

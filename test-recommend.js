@@ -9,4 +9,13 @@ const assert=require('assert');
 assert.strictEqual(out.picks.length,1,'only the confident, non-contradicted match qualifies');
 assert.strictEqual(out.picks[0].matchId,'m1'); assert.strictEqual(out.picks[0].pick,'1X'); assert.ok(out.picks[0].aiAgrees);
 assert.ok(out.minP>=0.72); assert.deepStrictEqual(out.slip.ids,['m1']); assert.ok(out.slip.combined>0.8);
+
+// Calibration: history where '1X' claimed 85% but really hit ~50% must stop it from being recommended
+const d2 = JSON.parse(JSON.stringify(d));
+for (let i = 0; i < 80; i++) {
+  const id = 'h' + i; d2.matches[id] = { id, league: 'L', date: new Date(Date.now() - (i + 2) * 864e5).toISOString(), status: 'FINISHED', home: { name: 'x' }, away: { name: 'y' }, ft: i % 2 ? [0, 1] : [1, 0], ht: [0, 0] };
+  d2.predictions[id] = { matchId: id, league: 'L', pm: { '1X': 0.85 }, confidence: 'High', best: { id: '1X', p: 0.85, market: 'Double chance', label: '1X', correct: i % 2 === 0, source: 'stats' }, kickoff: d2.matches[id].date, actual: { result: i % 2 ? '2' : '1', ft: d2.matches[id].ft }, settled: true };
+}
+const out2 = r.recommend(d2, { from: new Date().toISOString(), to: new Date(Date.now() + 30 * 3600e3).toISOString() });
+assert.ok(out2.calibrated && !out2.picks.some((p) => p.pick === '1X'), 'an over-confident market is calibrated down and dropped');
 console.log('OK recommended picks (low confidence, weak and AI-contradicted matches are skipped)');
