@@ -125,6 +125,28 @@ function Markets({ groups, bestId }) {
   );
 }
 
+function TeamStatsCard({ m, ts }) {
+  if (!ts?.home || !ts?.away) return null;
+  const h = ts.home, a = ts.away, P = (x) => (x == null ? null : Math.round(x * 100));
+  const rows = [
+    { label: 'Goals scored (last 10)', a: h.goalsFor, b: a.goalsFor },
+    { label: 'Goals conceded (last 10)', a: h.goalsAgainst, b: a.goalsAgainst, lowerBetter: true },
+    { label: 'Clean sheets', a: P(h.cleanSheet), b: P(a.cleanSheet), suffix: '%' },
+    { label: 'Both teams scored', a: P(h.btts), b: P(a.btts), suffix: '%' },
+    { label: '3+ goal games', a: P(h.over25), b: P(a.over25), suffix: '%' },
+    { label: 'Days since last match', a: h.rest, b: a.rest },
+  ];
+  return (
+    <div className="card">
+      <h3 style={{ marginBottom: 4 }}>Why this pick: team stats</h3>
+      <div className="between xs muted" style={{ marginBottom: 6 }}><b>{m.home.name}</b><b>{m.away.name}</b></div>
+      <CompareRows rows={rows} />
+      {ts.notes?.length > 0 && <ul style={{ margin: '10px 0 0', paddingLeft: 18 }}>{ts.notes.map((n, i) => <li key={i} className="xs muted" style={{ margin: '3px 0' }}>{n}</li>)}</ul>}
+      <p className="xs dim" style={{ marginTop: 8 }}>Results are weighted by how strong the opponents were. Rest-day adjustments are small and fixed, not learned from data.</p>
+    </div>
+  );
+}
+
 function Summary({ d }) {
   const m = d.match, p = m.prediction;
   if (!p) return <div style={{ marginTop: 14 }}><Empty icon="spark" title="No prediction for this match">There is not enough data for this competition yet, or the match is outside the prediction window.</Empty></div>;
@@ -141,6 +163,7 @@ function Summary({ d }) {
           {p.topScores?.slice(0, 4).map((s) => <span className="tag" key={s.score}>{s.score} · {pct(s.p)}</span>)}
         </div>
       </div>
+      <TeamStatsCard m={m} ts={p.context?.teamStats} />
       {p.research?.notes?.length > 0 && (
         <div className="card">
           <h3 className="row" style={{ marginBottom: 8 }}><Icon name="news" size={18} className="g" />Team news from web search</h3>

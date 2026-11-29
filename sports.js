@@ -201,7 +201,7 @@ function predict(now, upsertFootball) {
     if (ex?.locked || kick - now > horizon) continue;
     try {
       if (!fm.ok) { stats.skipped++; continue; }
-      upsertFootball(m, engine.predict(fm, m.home.id, m.away.id), now); stats.football++;
+      upsertFootball(m, engine.predict(fm, m.home.id, m.away.id, { date: m.date }), now); stats.football++;
     } catch (e) { stats.skipped++; dbm.log('warn', 'sports', `prediction for ${m.id}: ${e.message}`); }
   }
   if (!fm.ok && ext.length) stats.footballModel = fm.reason;

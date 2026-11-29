@@ -239,7 +239,7 @@ function predictLeague(code, now) {
     const existing = d.predictions[m.id];
     if (kick <= now) { if (existing && !existing.settled) existing.locked = true; continue; } // frozen at kickoff
     if (existing?.locked || kick - now > horizon) continue;
-    upsertPrediction(m, engine.predict(model, m.home.id, m.away.id), now);
+    upsertPrediction(m, engine.predict(model, m.home.id, m.away.id, { date: m.date }), now);
     count++;
   }
   const ratings = Object.entries(model.elo).map(([id, r]) => ({ id, name: d.teams[id]?.name || id, elo: Math.round(r) })).sort((a, b) => b.elo - a.elo);
@@ -402,7 +402,7 @@ async function addWebPicks(now) {
     for (const code of leagueCodes()) {
       const model = modelFor(code, now);
       if (!model.ok || !model.tally[m.home.id] || !model.tally[m.away.id]) continue;
-      upsertPrediction(m, engine.predict(model, m.home.id, m.away.id), now);
+      upsertPrediction(m, engine.predict(model, m.home.id, m.away.id, { date: m.date }), now);
       Object.assign(d.predictions[m.id], { web: true, webNote: `Found by web search. Team statistics come from ${d.leagues[code]?.name || code}.` });
       n++; done = true; break;
     }
@@ -567,16 +567,6 @@ async function prefetch() {
   return n;
 }
 
-/** Football news for the dashboard (Gemini + Google Search), refreshed by the scheduler about every 3 hours. */
-async function refreshNews() {
-  if (!ai.enabled() || dbm.cache.get('news') !== undefined || timeLeft() < 35000) return false;
-  const d = dbm.data();
-  const names = leagueCodes().map((c) => d.leagues[c]?.name).filter(Boolean).slice(0, 8);
-  if (!names.length) return false;
-  try { dbm.cache.set('news', { ...(await ai.news(names)), at: new Date().toISOString() }, 3 * HOUR); return true; }
-  catch (e) { dbm.log('warn', 'ai-news', e.message); return false; }
-}
-
 /** Retry counters used up while Gemini was failing (retired model) are given back once. */
 function resetTriesOnce() {
   const d = dbm.data(); if (d.meta.triesReset === 'v6.1') return;
@@ -605,7 +595,6 @@ async function runStep(step, { now = new Date(), budgetMs = 48000 } = {}) {
       Object.assign(out, r, { prefetched: pf }); out.done = r.left === 0;
       d.meta.lastRun = { ...(d.meta.lastRun || {}), at: now.toISOString(), ms: 0, settled: 0, predicted: Object.keys(d.predictions).length };
     } else if (step === 'ai') {
-      out.news = await refreshNews(); // first: it is one quick call and the picks below can use up all the time
       out.researched = await addResearch(now); out.aiPicks = await addAiPicks(now); await resolveEarly(now);
       const pending = upcoming(now, 14 * DAY).filter((p) => p.best?.source !== 'ai' && (p.aiTries || 0) < 3).length;
       out.done = !ai.enabled() || pending === 0 || timeLeft() > 20000;

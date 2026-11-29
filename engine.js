@@ -10,7 +10,9 @@
 const { scoreMatrix, summarize, poisson } = require('./model');
 
 const DAY = 86400000;
-const MODEL_VERSION = '3.0';
+const MODEL_VERSION = '4.0';
+// Team-stats layer (opponent-adjusted strength, rest days, team style). Set MODEL_TEAMSTATS=off to use the plain v3 model.
+const TEAMSTATS = () => String(process.env.MODEL_TEAMSTATS || 'on').toLowerCase() !== 'off';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 function seasonOf(iso) {
@@ -54,11 +56,67 @@ function buildModel(finished, asOf = new Date(), opts = {}) {
     const key = h < a ? `${h}|${a}` : `${a}|${h}`;
     (h2h[key] || (h2h[key] = [])).push({ home: h, gd: hg - ag });
   }
+  const log = {}; // per team, oldest first: date, goals for/against
+  for (const m of ms) {
+    const [hg, ag] = m.ft, t = new Date(m.date).getTime();
+    (log[m.home.id] || (log[m.home.id] = [])).push({ t, gf: hg, ga: ag, home: true, opp: m.away.id });
+    (log[m.away.id] || (log[m.away.id] = [])).push({ t, gf: ag, ga: hg, home: false, opp: m.home.id });
+  }
+  const adj = opponentAdjusted(ms, asOf, HL, shg / sw, sag / sw);
   return {
-    ok: true, n: ms.length, K, asOf,
+    ok: true, n: ms.length, K, asOf, log, adj,
     Lh: shg / sw, La: sag / sw,
     htShare: ftw > 0 ? clamp(htw / ftw, 0.3, 0.55) : 0.44,
     elo, tally, recent, h2h,
+  };
+}
+
+/**
+ * Opponent-adjusted attack/defence (strength of schedule). A team that scored 2 against a strong defence is
+ * credited more than one that scored 2 against a weak one. Iterated multiplicative fit, time-decayed.
+ */
+function opponentAdjusted(ms, asOf, HL, Lh, La) {
+  const att = {}, def = {}, rows = [];
+  for (const m of ms) {
+    const w = Math.pow(0.5, (asOf - new Date(m.date)) / DAY / HL);
+    rows.push([m.home.id, m.away.id, m.ft[0], m.ft[1], w]);
+    att[m.home.id] = 1; att[m.away.id] = 1; def[m.home.id] = 1; def[m.away.id] = 1;
+  }
+  const G = (Lh + La) / 2, ha = Math.sqrt(Lh / La), K = 3; // K: shrink toward 1 for teams with few matches
+  for (let it = 0; it < 12; it++) {
+    const na = {}, da = {}, nw = {}, dw = {};
+    for (const [h, a, hg, ag, w] of rows) {
+      na[h] = (na[h] || 0) + w * hg; nw[h] = (nw[h] || 0) + w * G * ha * def[a];
+      na[a] = (na[a] || 0) + w * ag; nw[a] = (nw[a] || 0) + w * (G / ha) * def[h];
+      da[a] = (da[a] || 0) + w * hg; dw[a] = (dw[a] || 0) + w * G * ha * att[h];
+      da[h] = (da[h] || 0) + w * ag; dw[h] = (dw[h] || 0) + w * (G / ha) * att[a];
+    }
+    for (const id of Object.keys(att)) {
+      att[id] = ((na[id] || 0) + K) / ((nw[id] || 0) + K);
+      def[id] = ((da[id] || 0) + K) / ((dw[id] || 0) + K);
+    }
+    // keep the scale anchored: the average attack and defence stay at 1
+    const ids = Object.keys(att), ma = ids.reduce((x, i) => x + att[i], 0) / ids.length, md = ids.reduce((x, i) => x + def[i], 0) / ids.length;
+    for (const id of ids) { att[id] /= ma; def[id] /= md; }
+  }
+  return { att, def, G, ha };
+}
+
+/** Rest days before a kick-off, matches in the last 14 days, and style rates over the last 10 matches. */
+function teamStyle(model, id, kickoff) {
+  const list = model.log?.[id] || [];
+  const t = kickoff ? new Date(kickoff).getTime() : model.asOf.getTime();
+  const before = list.filter((x) => x.t < t);
+  const last = before[before.length - 1];
+  const rest = last ? Math.min(14, (t - last.t) / DAY) : null;
+  const busy = before.filter((x) => t - x.t <= 14 * DAY).length;
+  const r = before.slice(-10), n = r.length;
+  const rate = (f) => (n ? r.filter(f).length / n : null);
+  return {
+    rest, busy, n,
+    scoreRate: rate((x) => x.gf > 0), concedeRate: rate((x) => x.ga > 0), cleanSheet: rate((x) => x.ga === 0), failToScore: rate((x) => x.gf === 0),
+    btts: rate((x) => x.gf > 0 && x.ga > 0), over25: rate((x) => x.gf + x.ga >= 3), over15: rate((x) => x.gf + x.ga >= 2),
+    gf: n ? r.reduce((s, x) => s + x.gf, 0) / n : null, ga: n ? r.reduce((s, x) => s + x.ga, 0) / n : null,
   };
 }
 
@@ -291,7 +349,9 @@ function marketProbs(lh, la, share, elo1x2) {
   return { pm, summary: summarize(m), draw };
 }
 
-function predict(model, homeId, awayId) {
+const slim = (x) => x && { rest: x.rest == null ? null : +x.rest.toFixed(1), busy: x.busy, n: x.n, goalsFor: x.gf == null ? null : +x.gf.toFixed(2), goalsAgainst: x.ga == null ? null : +x.ga.toFixed(2), cleanSheet: x.cleanSheet == null ? null : +x.cleanSheet.toFixed(2), btts: x.btts == null ? null : +x.btts.toFixed(2), over25: x.over25 == null ? null : +x.over25.toFixed(2) };
+
+function predict(model, homeId, awayId, opts = {}) {
   const { Lh, La } = model;
   const sh = strengths(model, homeId), sa = strengths(model, awayId);
   let lh = Lh * sh.attH * sa.defA;
@@ -309,6 +369,27 @@ function predict(model, homeId, awayId) {
     const adj = clamp(h2hGd, -2, 2) * 0.015;
     lh *= 1 + adj; la *= 1 - adj;
   }
+  // --- team-stats layer ----------------------------------------------------------------------
+  const ts = TEAMSTATS() && model.adj && model.adj.att[homeId] != null && model.adj.att[awayId] != null;
+  const notes = [];
+  let sty = null;
+  if (ts) {
+    // 1) strength of schedule: blend in the opponent-adjusted expectation (45%) in log space
+    const { att, def, G, ha } = model.adj;
+    const lhA = G * ha * att[homeId] * def[awayId], laA = (G / ha) * att[awayId] * def[homeId];
+    const before = [lh, la];
+    lh = Math.exp(0.55 * Math.log(lh) + 0.45 * Math.log(Math.max(0.2, lhA)));
+    la = Math.exp(0.55 * Math.log(la) + 0.45 * Math.log(Math.max(0.2, laA)));
+    if (Math.abs(lh - before[0]) + Math.abs(la - before[1]) > 0.08) notes.push(`Opponent-adjusted form moved expected goals from ${before[0].toFixed(2)}-${before[1].toFixed(2)} to ${lh.toFixed(2)}-${la.toFixed(2)}`);
+    // 2) rest and congestion (small, fixed adjustments: not fitted from data)
+    sty = { home: teamStyle(model, homeId, opts.date), away: teamStyle(model, awayId, opts.date) };
+    for (const [side, s2, sideName] of [['h', sty.home, 'Home'], ['a', sty.away, 'Away']]) {
+      let f = 1;
+      if (s2.rest != null) { if (s2.rest < 2.5) f *= 0.96; else if (s2.rest < 3.5) f *= 0.98; }
+      if (s2.busy >= 5) f *= 0.98;
+      if (f !== 1) { if (side === 'h') lh *= f; else la *= f; notes.push(`${sideName} team: ${s2.rest != null ? `${s2.rest.toFixed(1)} days rest, ` : ''}${s2.busy} matches in 14 days (goals expectation x${f.toFixed(2)})`); }
+    }
+  }
   lh = clamp(lh, 0.2, 4); la = clamp(la, 0.2, 4);
 
   const eloH = model.elo[homeId] ?? 1500, eloA = model.elo[awayId] ?? 1500;
@@ -317,6 +398,19 @@ function predict(model, homeId, awayId) {
   let eH = clamp(E - base.draw / 2, 0.02, 0.96), eA = clamp(1 - E - base.draw / 2, 0.02, 0.96);
   const et = eH + base.draw + eA;
   const { pm, summary } = marketProbs(lh, la, model.htShare, { home: eH / et, draw: base.draw / et, away: eA / et });
+  if (ts && sty && sty.home.n >= 6 && sty.away.n >= 6) {
+    // 3) team style: pull a few direct goal markets 15% toward what both teams' last 10 matches say
+    const W = 0.15, mix = (id, v) => { if (pm[id] != null && v != null) pm[id] = (1 - W) * pm[id] + W * v; };
+    const H = sty.home, A = sty.away, before = { btts: pm['BTTS Yes'], o25: pm['Over 2.5'] };
+    mix('BTTS Yes', (H.btts + A.btts) / 2); if (pm['BTTS Yes'] != null) pm['BTTS No'] = 1 - pm['BTTS Yes'];
+    mix('Over 2.5', (H.over25 + A.over25) / 2); if (pm['Over 2.5'] != null) pm['Under 2.5'] = 1 - pm['Over 2.5'];
+    mix('Over 1.5', (H.over15 + A.over15) / 2); if (pm['Over 1.5'] != null) pm['Under 1.5'] = 1 - pm['Over 1.5'];
+    mix('Home Clean Sheet', (H.cleanSheet + A.failToScore) / 2); mix('Away Clean Sheet', (A.cleanSheet + H.failToScore) / 2);
+    mix('Home Over 0.5', (H.scoreRate + A.concedeRate) / 2); if (pm['Home Over 0.5'] != null && pm['Home Under 0.5'] != null) pm['Home Under 0.5'] = 1 - pm['Home Over 0.5'];
+    mix('Away Over 0.5', (A.scoreRate + H.concedeRate) / 2); if (pm['Away Over 0.5'] != null && pm['Away Under 0.5'] != null) pm['Away Under 0.5'] = 1 - pm['Away Over 0.5'];
+    if (before.btts != null && Math.abs(pm['BTTS Yes'] - before.btts) > 0.015) notes.push(`Both-teams-to-score rate in their last 10 matches: ${Math.round(H.btts * 100)}% (home) and ${Math.round(A.btts * 100)}% (away)`);
+    if (before.o25 != null && Math.abs(pm['Over 2.5'] - before.o25) > 0.015) notes.push(`3+ goal rate in their last 10 matches: ${Math.round(H.over25 * 100)}% and ${Math.round(A.over25 * 100)}%`);
+  }
 
   return {
     lh, la, pm, probs: { home: pm['1'], draw: pm.X, away: pm['2'] },
@@ -326,6 +420,7 @@ function predict(model, homeId, awayId) {
       form: { home: fh, away: fa },
       h2h: { meetings: meet.length, avgGoalDiff: h2hGd },
       played: { home: sh.played, away: sa.played },
+      teamStats: ts ? { notes, home: slim(sty?.home), away: slim(sty?.away) } : null,
     },
   };
 }

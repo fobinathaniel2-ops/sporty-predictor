@@ -33,3 +33,10 @@ a device can switch on phone alerts that also arrive when the app is closed (Web
 or set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT). Alerts follow your starred teams and leagues, or all matches.
 On Vercel the scheduler's "live" step sends them, so alerts can be a few minutes behind (see DEPLOY.md for a once-a-minute option).
 Browsers need HTTPS for push: the Vercel address works; on Termux alerts work in the open app and on localhost.
+
+
+## v10 changes
+- New dark "pro" interface (near-black, gold accent). Menu cut down to Home, Matches, Recommended, Daily slip, All picks, Leagues, Teams, Scoreboard, Settings.
+- Removed: football news feed (it used Gemini quota), the Statistics page, the duplicate track record tab, popular leagues / featured teams blocks.
+- Model v4 (team stats): opponent-adjusted attack/defence, rest days and congestion, team style rates (clean sheets, BTTS, 3+ goal games). Switch off with `MODEL_TEAMSTATS=off`.
+- Daily slip is frozen at kick-off, shows won/lost per pick, and the Scoreboard keeps a slip record.

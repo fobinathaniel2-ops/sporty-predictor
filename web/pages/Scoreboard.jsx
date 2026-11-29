@@ -37,6 +37,13 @@ export default function Scoreboard() {
             </div>
             {lowSample && <Note>Only {a.best.total} verified picks so far. That is too few to tell skill from luck, so read these as early signs.</Note>}
             <Note info><b>Confidence labels:</b> High means our chance for the pick is 78% or more, Medium 62-78%, Low below 62% (or when a team has played fewer than 5 matches in our data). The label says how likely the pick is, not that it will win. High picks lose too.</Note>
+            {a.slips?.days > 0 && (
+              <div className="card">
+                <h4 className="muted" style={{ marginBottom: 4 }}>DAILY SLIP RECORD</h4>
+                <p className="xs muted" style={{ marginBottom: 8 }}>A slip wins only if every pick on it wins. Slips are frozen at kick-off, so this record cannot be edited after the fact.</p>
+                <div className="grid g2"><div className="tile"><div className="v">{a.slips.daysWon} of {a.slips.days}</div><div className="l">Slips fully won</div></div><div className="tile"><div className="v">{a.slips.picksWon} of {a.slips.picks}</div><div className="l">Individual slip picks won</div></div></div>
+                {a.slips.recent.map((r) => <div key={r.day} className="between sm" style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}><span>{r.day} <span className="muted xs">{r.won}/{r.picks} won</span></span>{r.allWon ? <Tag kind="ok">✓ Won</Tag> : <Tag kind="bad">✗ Lost</Tag>}</div>)}
+              </div>)}
             <Rows rows={a.byConfidence} title="HIT RATE BY CONFIDENCE" hint="A good model hits more often at High than at Low." />
             <Rows rows={a.byLeague} title="HIT RATE BY LEAGUE" />
             <Rows rows={a.byOdds} title="HIT RATE BY FAIR ODDS" hint="Fair odds are 1 divided by our probability, not bookmaker odds. Longer odds win less often." />

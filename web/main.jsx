@@ -15,19 +15,20 @@ import Scoreboard from './pages/Scoreboard';
 import Health from './pages/Health';
 import Recommended from './pages/Recommended';
 import Slip from './pages/Slip';
-import Stats from './pages/Stats';
 import Profile from './pages/Profile';
 
 const SIDE = [
-  ['/', 'home', 'Dashboard'], ['/live', 'live', 'Live Matches'], ['/fixtures', 'calendar', 'Fixtures'], ['/results', 'results', 'Results'],
-  ['/leagues', 'trophy', 'Leagues'], ['/teams', 'shield', 'Teams'], ['/recommended', 'spark', 'Recommended'], ['/slip', 'results', 'Daily slip'], ['/ai', 'spark', 'AI Analyst'], ['/stats', 'chart', 'Statistics'], ['/scoreboard', 'results', 'Scoreboard'], ['/health', 'info', 'Health'], ['/settings', 'gear', 'Settings'],
+  ['/', 'home', 'Home'], ['/fixtures', 'calendar', 'Matches'], ['/recommended', 'spark', 'Recommended'], ['/slip', 'results', 'Daily slip'], ['/ai', 'chart', 'All picks'],
+  ['/leagues', 'trophy', 'Leagues'], ['/teams', 'shield', 'Teams'], ['/scoreboard', 'results', 'Scoreboard'], ['/settings', 'gear', 'Settings'],
 ];
-const BOTTOM = [['/', 'home', 'Home'], ['/fixtures', 'calendar', 'Matches'], ['/leagues', 'trophy', 'Leagues'], ['/ai', 'spark', 'AI Analyst'], ['/profile', 'user', 'Profile']];
+const BOTTOM = [['/', 'home', 'Home'], ['/fixtures', 'calendar', 'Matches'], ['/recommended', 'spark', 'Picks'], ['/scoreboard', 'results', 'Record'], ['/profile', 'user', 'Profile']];
 
 function activeFor(path, to) {
   const root = '/' + (path[0] || '');
   if (to === '/') return path.length === 0;
   if (to === '/fixtures') return ['/fixtures', '/live', '/results', '/match'].includes(root);
+  if (to === '/recommended') return root === '/recommended';
+  if (to === '/ai') return root === '/ai';
   if (to === '/leagues') return root === '/leagues' || root === '/league';
   if (to === '/teams') return root === '/teams' || root === '/team';
   return root === to;
@@ -42,7 +43,7 @@ function Side({ path }) {
   return (
     <aside className="side">
       <Logo />
-      <nav aria-label="Main">{SIDE.map(([to, icon, label]) => <A key={to} to={to} className={activeFor(path, to) ? 'on' : ''}><Icon name={icon} />{label}{to === '/live' && status?.counts?.live > 0 && <Tag kind="live" ><span className="pulse" />{status.counts.live}</Tag>}</A>)}</nav>
+      <nav aria-label="Main">{SIDE.map(([to, icon, label]) => <A key={to} to={to} className={activeFor(path, to) ? 'on' : ''}><Icon name={icon} />{label}{to === '/fixtures' && status?.counts?.live > 0 && <Tag kind="live" ><span className="pulse" />{status.counts.live}</Tag>}</A>)}</nav>
       <div className="foot">
         <div className="row"><i className={`dot ${status?.configured ? 'on' : 'off'}`} /><b>{status?.configured ? status.provider : 'No data source'}</b></div>
         <div className="row" style={{ marginTop: 6 }}><i className={`dot ${status?.ai?.enabled ? 'on' : ''}`} />{status?.ai?.enabled ? `Gemini · ${status.ai.model}` : 'Gemini off'}</div>
@@ -65,7 +66,6 @@ function Route({ route }) {
     case 'teams': return <TeamsPage />;
     case 'team': return <TeamPage id={b} />;
     case 'ai': return <Analyst />;
-    case 'stats': return <Stats />;
     case 'recommended': return <Recommended />;
     case 'slip': return <Slip />;
     case 'scoreboard': return <Scoreboard />;

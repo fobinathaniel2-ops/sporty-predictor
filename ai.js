@@ -3,7 +3,6 @@
  * Google Gemini integration.
  *  choose()   picks ONE candidate per match from a fixed list (cannot invent picks or numbers)
  *  research() uses Google Search grounding to find recent team news for matches
- *  news()     compiles recent football headlines from the web, with source links
  *  analyse()  writes a short explanation using ONLY the statistics we pass in
  * Failures never break the site: callers fall back to plain statistics.
  */
@@ -188,19 +187,6 @@ api.research = async function research(items) {
     notes[o.key] = (Array.isArray(o.notes) ? o.notes : []).map((n) => clean(n, 200)).filter(Boolean).slice(0, 3);
   }
   return { notes, sources };
-};
-
-const NEWS_SYSTEM = `You are a football news desk. Use Google Search to find the most important football news from the last 48 hours for the competitions given: results, injuries, transfers, managerial news, notable previews.
-Rules: only report stories the search results actually contain; never invent; no betting tips; each item needs a short headline (max 14 words) and a neutral summary (max 30 words).
-Reply with a JSON array only, 6 to 8 items: [{"title":"...","summary":"...","topic":"Result|Injury|Transfer|Manager|Preview|Other"}]`;
-
-api.news = async function news(leagueNames) {
-  const { text, sources } = await api.generate({ system: NEWS_SYSTEM, user: { competitions: leagueNames }, search: true, maxTokens: 3000, timeoutMs: 90000 });
-  const arr = parseJson(text, 'array');
-  const items = (Array.isArray(arr) ? arr : []).map((o) => ({
-    title: clean(o.title, 120), summary: clean(o.summary, 260), topic: ['Result', 'Injury', 'Transfer', 'Manager', 'Preview', 'Other'].includes(o.topic) ? o.topic : 'Other',
-  })).filter((o) => o.title).slice(0, 8);
-  return { items, sources };
 };
 
 /* --------------------------------------------------------------------------------------------- match analysis ------ */

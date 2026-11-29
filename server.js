@@ -212,20 +212,6 @@ route('GET', /^\/api\/league\/([\w]+)$/, async (req, res, [code]) => {
   };
 });
 
-route('GET', /^\/api\/stats\/([\w]+)$/, async (req, res, [code]) => {
-  if (!active().includes(code) || !d().leagues[code]) throw new HttpError(404, 'Competition not found');
-  const ls = stats.leagueStats(d(), code);
-  const tv = (rows) => rows.map((r) => ({ ...r, team: teamView(r.team) }));
-  let scorers = [], note = null;
-  if (pipeline.provider() && !pipeline.isDemo() && !isWeb(code)) { try { scorers = (await pipeline.remote.scorers(code)).value; } catch (e) { note = e.message; } } else note = 'Player statistics are not available for the demo league.';
-  const assists = scorers.filter((s) => s.assists !== null).sort((a, b) => b.assists - a.assists).slice(0, 10);
-  return {
-    league: leagueView(code), season: ls.season, matches: ls.matches, summary: ls.summary,
-    topScorers: scorers.slice(0, 10), topAssists: assists, playerNote: note,
-    cleanSheets: tv(ls.cleanSheets), goalsPerMatch: tv(ls.goalsPerMatch), bestAttack: tv(ls.bestAttack), bestDefence: tv(ls.bestDefence), form: tv(ls.form),
-    homeAway: ls.homeAway.map((r) => ({ ...r, team: teamView(r.team) })),
-  };
-});
 
 route('GET', /^\/api\/teams$/, (req, res, p, q) => {
   const codes = q.league ? [q.league] : active();
@@ -365,27 +351,49 @@ route('GET', /^\/api\/ai-test$/, async () => {
   lastDiag = Date.now();
   return ai.diagnose();
 });
-route('GET', /^\/api\/news$/, async (req) => {
-  if (!ai.enabled()) return { enabled: false, items: [], sources: [] };
-  limit(req, 'news', 20, HOUR);
-  const names = active().map((c) => d().leagues[c]?.name).filter(Boolean).slice(0, 8);
-  if (!names.length) return { enabled: true, items: [], sources: [] };
-  try {
-    if (dbm.mode() === 'remote') { // hosted: a web request may not wait for a slow Gemini search; the scheduler prepares the news
-      const v = dbm.cache.getStale('news');
-      return v ? { enabled: true, ...v, stale: dbm.cache.get('news') === undefined } : { enabled: true, items: [], sources: [], error: 'The news is being prepared and appears within a few minutes.' };
-    }
-    const r = await pipeline.cached('news', 3 * HOUR, async () => ({ ...(await ai.news(names)), at: new Date().toISOString() }));
-    return { enabled: true, ...r.value, stale: r.stale };
-  } catch (e) { return { enabled: true, items: [], sources: [], error: e.message }; }
-});
 
+/** Slips are frozen at kick-off: a pick that was on today's slip stays on it (with its result) after its match starts. */
+const SLIP_KEEP = 21;
+function slipFor(from, to, base) {
+  const dd = d(), now = Date.now();
+  const store = dd.meta.slips || (dd.meta.slips = {});
+  const live = new Date(from).getTime() <= now && now < new Date(to).getTime();
+  const saved = store[from] || [];
+  const byId = (id) => dd.matches[id];
+  const kept = saved.filter((x) => { const m = byId(x.matchId); return m && (m.status !== 'SCHEDULED' || new Date(m.date).getTime() <= now); });
+  const keptIds = new Set(kept.map((x) => x.matchId));
+  const fresh = live ? base.picks.filter((x) => !keptIds.has(x.matchId)) : [];
+  const all = [...kept, ...fresh];
+  if (live) {
+    const next = all.map((x) => ({ matchId: x.matchId, league: x.league, date: x.date, home: x.home, away: x.away, homeCrest: x.homeCrest, awayCrest: x.awayCrest, pick: x.pick, p: x.p, odds: x.odds, confidence: x.confidence, aiAgrees: x.aiAgrees, history: x.history }));
+    if (JSON.stringify(next) !== JSON.stringify(saved)) { store[from] = next; for (const k of Object.keys(store).sort().slice(0, -SLIP_KEEP)) delete store[k]; dbm.save(); }
+  }
+  const picks = all.map((x) => {
+    const m = byId(x.matchId), done = m && m.status === 'FINISHED' && m.ft;
+    return { ...x, started: !!(m && m.status !== 'SCHEDULED'), live: m?.status === 'LIVE', ft: done ? m.ft : null, result: done ? engine.settleId(x.pick, m.ft, m.ht) : null };
+  });
+  // the day's slip is every pick, strongest first; started ones keep their place
+  picks.sort((a, b) => b.p - a.p);
+  const ids = picks.map((x) => x.matchId), comb = picks.reduce((a, x) => a * x.p, 1);
+  return { ...base, picks, slip: { ids, combined: ids.length ? +comb.toFixed(4) : null, odds: ids.length ? +(1 / comb).toFixed(2) : null,
+    won: picks.filter((x) => x.result === true).length, lost: picks.filter((x) => x.result === false).length, pending: picks.filter((x) => x.result === null).length } };
+}
 route('GET', /^\/api\/recommended$/, (req, res, p, q) => {
   const from = new Date(q.from), to = new Date(q.to);
   if (isNaN(from) || isNaN(to) || to <= from || to - from > 36 * 3600e3) throw new HttpError(400, 'from/to must be an ISO range of at most 36 hours');
-  return require('./recommend').recommend(d(), { from: from.toISOString(), to: to.toISOString(), includeDemo: pipeline.isDemo() });
+  const base = require('./recommend').recommend(d(), { from: from.toISOString(), to: to.toISOString(), includeDemo: pipeline.isDemo() });
+  return slipFor(from.toISOString(), to.toISOString(), base);
 });
-route('GET', /^\/api\/accuracy$/, () => accuracy.compute(d(), { includeDemo: pipeline.isDemo() }));
+route('GET', /^\/api\/accuracy$/, () => {
+  const a = accuracy.compute(d(), { includeDemo: pipeline.isDemo() });
+  // slip record: a past day's slip wins only if every pick won; days with an unsettled pick are not counted yet
+  const rows = Object.entries(d().meta.slips || {}).filter(([from]) => new Date(from).getTime() + 24 * 3600e3 < Date.now()).map(([from, list]) => {
+    const rs = list.map((x) => { const m = d().matches[x.matchId]; return m && m.status === 'FINISHED' && m.ft ? engine.settleId(x.pick, m.ft, m.ht) : null; });
+    return { day: from.slice(0, 10), picks: list.length, won: rs.filter((r) => r === true).length, settled: rs.every((r) => r !== null), allWon: rs.every((r) => r === true) };
+  }).filter((r) => r.picks && r.settled).sort((x, y) => (x.day < y.day ? 1 : -1));
+  a.slips = { days: rows.length, daysWon: rows.filter((r) => r.allWon).length, picks: rows.reduce((x, r) => x + r.picks, 0), picksWon: rows.reduce((x, r) => x + r.won, 0), recent: rows.slice(0, 14) };
+  return a;
+});
 
 /* ----------------------------------------------------------------------------------------------- preferences ------- */
 
@@ -544,7 +552,7 @@ if (require.main === module) {
     console.log(`\nPredictx running at http://localhost:${PORT}`);
     console.log(`Football data: ${pipeline.provider() ? pipeline.provider().name : 'NOT CONFIGURED - set FOOTBALL_DATA_KEY'}`);
     console.log(`Competitions:  ${pipeline.provider() ? (process.env.LEAGUES || 'all 12 free-plan competitions') : '-'}`);
-    console.log(`Gemini:        ${ai.enabled() ? 'ON (' + ai.model() + '): picks, web research, news, AI analysis' : 'OFF - set GEMINI_API_KEY (statistical picks are used meanwhile)'}\n`);
+    console.log(`Gemini:        ${ai.enabled() ? 'ON (' + ai.model() + '): picks, web research, AI analysis' : 'OFF - set GEMINI_API_KEY (statistical picks are used meanwhile)'}\n`);
     pipeline.start();
   });
 }

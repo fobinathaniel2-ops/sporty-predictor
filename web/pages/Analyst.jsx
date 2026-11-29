@@ -25,49 +25,6 @@ function Rows({ rows, title }) {
   );
 }
 
-function Record() {
-  const q = useApi('/api/accuracy', { poll: 120000 });
-  const [per, setPer] = useState('weekly');
-  return (
-    <Async q={q} skeleton={<SkelCards n={2} h={110} />}>{(a) => {
-      if (!a.best.total) return (
-        <Empty icon="chart" title="No verified results yet">
-          {a.pending ? `${a.pending} picks are waiting for their matches to finish. ` : ''}Accuracy is only counted from picks that were saved before kick-off and then checked against the real result, so this stays empty until that happens.
-        </Empty>);
-      const lift = a.best.accuracy != null && a.alwaysHomeAccuracy != null ? a.best.accuracy - a.alwaysHomeAccuracy : null;
-      return (
-        <div className="stack">
-          <div className="grid g4">
-            <div className="tile"><div className="v">{acc(a.best.accuracy)}</div><div className="l">Pick accuracy ({a.best.correct}/{a.best.total})</div></div>
-            <div className="tile"><div className="v">{a.ai.total ? acc(a.ai.accuracy) : '–'}</div><div className="l">Gemini picks ({a.ai.total})</div></div>
-            <div className="tile"><div className="v">{a.stats.total ? acc(a.stats.accuracy) : '–'}</div><div className="l">Stats-only picks ({a.stats.total})</div></div>
-            <div className="tile"><div className="v">{acc(a.alwaysHomeAccuracy)}</div><div className="l">"Always home win" baseline</div></div>
-          </div>
-          {a.highOdds?.total > 0 && <div className="tile"><div className="v">{acc(a.highOdds.accuracy)}</div><div className="l">High-odds picks ({a.highOdds.correct}/{a.highOdds.total}) · average fair odds {a.highOdds.avgFairOdds}. Higher odds win less often; fair odds are the model's own estimate, not bookmaker odds.</div></div>}
-          {a.ai.total > 0 && a.statsOnAiMatches.total > 0 && <Note info>On the same {a.statsOnAiMatches.total} matches, the plain statistics pick would have scored {acc(a.statsOnAiMatches.accuracy)} against Gemini's {acc(a.ai.accuracy)}.</Note>}
-          {a.best.total < 30 && <Note>Only {a.best.total} verified picks so far, which is too few to tell skill from luck. Treat these numbers as early signs, not a result.</Note>}
-          {(a.livePicks.total > 0 || a.webPicks.total > 0) && <div className="grid g2">
-            {a.livePicks.total > 0 && <div className="tile"><div className="v">{acc(a.livePicks.accuracy)}</div><div className="l">In-play picks ({a.livePicks.correct}/{a.livePicks.total}) · made after kick-off, counted separately</div></div>}
-            {a.webPicks.total > 0 && <div className="tile"><div className="v">{acc(a.webPicks.accuracy)}</div><div className="l">Web-found matches ({a.webPicks.correct}/{a.webPicks.total}) · scores found by web search, counted separately</div></div>}
-          </div>}
-          <div className="card">
-            <div className="between" style={{ marginBottom: 10 }}><h4 className="muted">ACCURACY OVER TIME</h4><Seg value={per} onChange={setPer} options={[['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']]} /></div>
-            <Columns rows={a.series[per]} />
-          </div>
-          {a.calibration.length > 0 && (
-            <div className="card">
-              <h4 className="muted" style={{ marginBottom: 4 }}>DO THE PERCENTAGES HOLD UP?</h4>
-              <p className="muted sm" style={{ marginBottom: 10 }}>If the model is honest, picks it rates around 70% should win about 70% of the time.</p>
-              <table className="tbl"><thead><tr><th>Rated</th><th>Picks</th><th>Said</th><th>Actually won</th></tr></thead>
-                <tbody>{a.calibration.map((b) => <tr key={b.range}><td>{b.range}</td><td>{b.n}</td><td>{acc(b.predicted)}</td><td className="pts">{acc(b.actual)}</td></tr>)}</tbody></table>
-            </div>)}
-          <div className="grid g2"><Rows title="BY CONFIDENCE" rows={a.byConfidence} /><Rows title="BY MARKET" rows={a.byMarket} /><Rows title="BY COMPETITION" rows={a.byLeague} /><Rows title="BY PICK" rows={a.byPick} /></div>
-          <p className="xs dim">{a.matchesVerified} matches verified · {a.pending} pending · {a.unverified} could not be verified and are left out{a.includesDemo ? ' · includes simulated demo matches' : ''}.</p>
-        </div>);
-    }}</Async>
-  );
-}
-
 function HowItWorks() {
   const { status } = useApp();
   const steps = [
@@ -130,19 +87,9 @@ export default function Analyst() {
   const ai = status?.ai;
   return (
     <div>
-      <div className="card glow" style={{ padding: '20px 18px', marginTop: 6 }}>
-        <div className="row" style={{ gap: 12 }}><Ring value={0.5} size={52} color="var(--violet)" label={<Icon name="spark" size={20} />} />
-          <div><h1>AI Analyst</h1><p className="muted sm">Explains every number. Uses real match data only.</p></div></div>
-        <div className="row wrap" style={{ marginTop: 14, gap: 6 }}>
-          <Tag kind={status?.configured ? 'ok' : 'bad'}>{status?.configured ? 'Football data connected' : 'No football data key'}</Tag>
-          <Tag kind={ai?.enabled ? 'ai' : ''}>{ai?.enabled ? `✦ Gemini on${ai.model ? ` · ${ai.model}` : ''}` : 'Gemini off · stats picks only'}</Tag>
-          {ai?.usage?.blockedUntil && <Tag kind="bad">Gemini paused until {new Date(ai.usage.blockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {ai.usage.blockedReason}</Tag>}
-          {status?.demo && <Tag kind="demo">DEMO DATA</Tag>}
-        </div>
-      </div>
-      <div style={{ margin: '16px 0' }}><Seg value={view} onChange={setView} options={[['picks', 'Picks'], ['finished', 'Finished picks'], ['record', 'Track record'], ['how', 'How it works']]} /></div>
+      <div className="between" style={{ margin: '8px 0 4px' }}><h1>Picks</h1><A to="/scoreboard" className="chip">Track record →</A></div>
+      <div style={{ margin: '16px 0' }}><Seg value={view} onChange={setView} options={[['picks', 'Picks'], ['finished', 'Finished picks'], ['how', 'How it works']]} /></div>
       {view === 'how' && <><HowItWorks /><div style={{ marginTop: 14 }}><Note>Nothing here is a guarantee. Football is unpredictable, and a pick rated 75% still loses about one time in four. Please gamble responsibly.</Note></div></>}
-      {view === 'record' && <Record />}
       {view === 'finished' && <Finished />}
       {view === 'picks' && (
         <FixtureBrowser sortable filterCount={(group !== 'All' ? 1 : 0) + (conf !== 'All' ? 1 : 0)} filterSummary={[group !== 'All' && group, conf !== 'All' && `${conf} confidence`].filter(Boolean).join(' · ')}

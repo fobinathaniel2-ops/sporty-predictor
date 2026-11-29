@@ -95,8 +95,7 @@ export function LeaguePage({ code, tab }) {
         <>
           <div className="card glow row" style={{ padding: 18, gap: 16 }}>
             <Crest team={{ name: d.league.name, crest: d.league.emblem }} size={64} />
-            <div className="grow"><h1 style={{ fontSize: 28 }}>{d.league.name}</h1><p className="muted sm">{d.league.country}{d.league.demo ? ' · simulated demo league' : ''}</p>
-              <A to={`/stats?league=${d.league.code}`} className="g sm" style={{ fontWeight: 700 }}>Open statistics centre →</A></div>
+            <div className="grow"><h1 style={{ fontSize: 28 }}>{d.league.name}</h1><p className="muted sm">{d.league.country}{d.league.demo ? ' · simulated demo league' : ''}</p></div>
             <button className={`iconbtn ${isFav('league', code) ? 'on' : ''}`} onClick={() => toggleFav('league', code)} aria-label="Favourite"><Icon name="star" size={18} fill={isFav('league', code)} /></button>
           </div>
           <div style={{ margin: '14px 0' }}><Seg value={t} onChange={(v) => setQuery('tab', v === 'table' ? '' : v)} options={[['table', 'Standings'], ['fixtures', 'Fixtures'], ['results', 'Results'], ['scorers', 'Top scorers'], ['teams', 'Team stats']]} /></div>

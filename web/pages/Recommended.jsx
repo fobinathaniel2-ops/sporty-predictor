@@ -36,7 +36,7 @@ function Card({ x, onNext, onPrev, i, n, inSlip }) {
       </div>
       <div className="row" style={{ justifyContent: 'center', gap: 8, marginTop: 16 }}>
         <button className="btn ghost" onClick={onPrev} disabled={i === 0} aria-label="Previous pick">←</button>
-        {inSlip ? <Tag kind="ok">✓ On today's slip</Tag> : <Tag>Not on the slip</Tag>}
+        {x.result === true ? <Tag kind="ok">✓ Won {x.ft ? `${x.ft[0]}-${x.ft[1]}` : ''}</Tag> : x.result === false ? <Tag kind="bad">✗ Lost {x.ft ? `${x.ft[0]}-${x.ft[1]}` : ''}</Tag> : x.live ? <Tag kind="live">In play</Tag> : x.started ? <Tag>Waiting for result</Tag> : <Tag kind="ok">On today's slip</Tag>}
         <button className="btn ghost" onClick={onNext} disabled={i === n - 1} aria-label="Next pick">→</button>
       </div>
       <p className="xs dim" style={{ marginTop: 10 }}><A to={`/match/${x.matchId}`}>Full match details</A></p>
@@ -57,12 +57,12 @@ export default function Recommended() {
         const n = r.picks.length, k = Math.min(i, Math.max(0, n - 1));
         return (
           <>
-            {r.slip.ids.length > 0 && <A to="/slip" className="card lift between"><span><b>Today's slip is ready</b><br /><span className="xs muted">{r.slip.ids.length} picks, picked for you · all win about {pct(r.slip.combined)} of the time · fair odds {fmtOdds(r.slip.odds)}</span></span><span className="g">→</span></A>}
+            {r.slip.ids.length > 0 && <A to="/slip" className="card lift between"><span><b>Today's slip is ready</b><br /><span className="xs muted">{r.slip.ids.length} picks · {r.slip.won} won · {r.slip.lost} lost · {r.slip.pending} to play</span></span><span className="g">→</span></A>}
             {n === 0
               ? <Empty icon="spark" title="No safe pick for this day">{r.considered} matches were checked. None passed the bar: a clear chance of {Math.round(r.minP * 100)}% or more, enough past games for both teams, and no disagreement with Gemini. Showing nothing is better than showing weak picks.</Empty>
               : <>
                 <div className="row" style={{ justifyContent: 'center', gap: 5 }}>{r.picks.map((_, j) => <span key={j} onClick={() => setI(j)} style={{ width: j === k ? 22 : 8, height: 8, borderRadius: 4, background: j === k ? 'var(--g)' : 'rgba(255,255,255,.18)', cursor: 'pointer', transition: 'width .2s' }} />)}</div>
-                <Card x={r.picks[k]} inSlip={r.slip.ids.includes(r.picks[k].matchId)} i={k} n={n} onNext={() => setI(Math.min(n - 1, k + 1))} onPrev={() => setI(Math.max(0, k - 1))} />
+                <Card x={r.picks[k]} i={k} n={n} onNext={() => setI(Math.min(n - 1, k + 1))} onPrev={() => setI(Math.max(0, k - 1))} />
                 <p className="xs muted" style={{ textAlign: 'center' }}>{k + 1} of {n} · swipe or use the arrows</p>
               </>}
             <Note info>Only matches that have not started are shown, from {r.considered} checked. Picks use simple markets where our chance is {Math.round(r.minP * 100)}% or more{r.overconfident ? ' (the bar was raised because our past percentages ran higher than our real results)' : ''}.{r.history.verified ? ` Our overall verified hit rate so far is ${Math.round(r.history.hitRate)}% over ${r.history.verified} picks.` : ''}</Note>

@@ -81,6 +81,7 @@ export default function Profile() {
         <div className="card">
           <p className="sm">Data: football-data.org · Picks: {status?.ai?.enabled ? `Gemini (${status.ai.model}) with a statistics fallback` : 'statistics model only'}.</p>
           {status?.lastRun && <p className="xs muted" style={{ marginTop: 6 }}>Last data update: {new Date(status.lastRun).toLocaleString()}</p>}
+          <A to="/health" className="chip" style={{ marginTop: 12, marginRight: 8 }}>Owner: system health</A>
           <button className="chip" style={{ marginTop: 12 }} onClick={() => { try { localStorage.clear(); } catch (e) {} flash('Saved data on this device cleared'); setTimeout(() => location.reload(), 600); }}>Clear data saved on this device</button>
         </div>
         <div style={{ marginTop: 12 }}><Note>Predictions are estimates from past results and are never guaranteed. Only stake what you can afford to lose, and 18+ only. If gambling is a problem for you, free help is available from your local support service.</Note></div>
