@@ -2,7 +2,7 @@ import { Async, Empty, Note, SkelCards, Tag } from '../ui/base';
 import { useApi } from '../lib/app';
 import { fmtDate } from '../lib/format';
 
-const acc = (x) => (x == null ? '–' : `${Math.round(x)}%`);
+const acc = (x) => (x == null ? '–' : `${Math.round(x * 100)}%`); // accuracy values arrive as fractions (0.81)
 const MIN = 20; // below this many picks a percentage says very little
 
 function Rows({ rows, title, hint }) {

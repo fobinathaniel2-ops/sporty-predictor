@@ -459,11 +459,15 @@ function livePredict(model, homeId, awayId, score, minute) {
 }
 
 /** Picks the AI may choose from: probable enough to matter, not so certain that they say nothing (>90%). */
+// Markets people recognise on a betting app. Main and higher-odds picks come only from these; the other markets stay on the match page.
+const FAMILIAR = (id) =>
+  /^(1|X|2|1X|X2|12|DNB 1|DNB 2)$/.test(id) || /^(Over|Under) [1-4]\.5$/.test(id) || /^BTTS (Yes|No)$/.test(id) || id === 'BTTS & Over 2.5'
+  || /^(1|2|1X|X2) & (Over 1\.5|Over 2\.5|Under 3\.5)$/.test(id) || /^HT (1|X|2)$/.test(id) === false && /^(HT) Over (0|1)\.5$/.test(id);
 // Families the main pick may come from. Handicaps, margins, second-half and similar markets are used for the higher-odds pick.
-const MAIN = new Set(['Match result', 'Double chance', 'Draw no bet', 'Goals', 'BTTS', 'Team goals', 'Combinations', 'Win to nil', 'Half-time']);
+const MAIN = new Set(['Match result', 'Double chance', 'Draw no bet', 'Goals', 'BTTS', 'Combinations', 'Half-time']);
 function candidates(pm, home, away) {
   const all = Object.entries(pm).map(([id, p]) => ({ id, p }));
-  const main = all.filter((x) => MAIN.has(groupOf(x.id)) && !/^(HT|2H) Under/.test(x.id) && !/ (Odd|Even)$/.test(x.id));
+  const main = all.filter((x) => MAIN.has(groupOf(x.id)) && FAMILIAR(x.id) && !/^(HT|2H) Under/.test(x.id) && !/ (Odd|Even)$/.test(x.id));
   let c = main.filter((x) => x.p >= 0.5 && x.p <= 0.9).sort((a, b) => b.p - a.p);
   if (!c.length) c = all.sort((a, b) => b.p - a.p).slice(0, 3);
   const per = {}; // at most 2 per market family, so the list is not 12 versions of the same idea
@@ -473,7 +477,7 @@ function candidates(pm, home, away) {
 
 /** Higher-odds picks: less likely than the main pick (fair odds roughly 2 to 6), still with a real chance. */
 function highCandidates(pm, home, away) {
-  const all = Object.entries(pm).map(([id, p]) => ({ id, p })).filter((x) => x.p >= 0.17 && x.p < 0.5).sort((a, b) => b.p - a.p);
+  const all = Object.entries(pm).map(([id, p]) => ({ id, p })).filter((x) => x.p >= 0.17 && x.p < 0.5 && FAMILIAR(x.id)).sort((a, b) => b.p - a.p);
   const per = {};
   const div = all.filter((x) => (per[groupOf(x.id)] = (per[groupOf(x.id)] || 0) + 1) <= 2 && groupOf(x.id) !== 'Early payout' && !/ (Odd|Even)$/.test(x.id));
   return div.slice(0, 12).map((x, i) => ({ cid: `h${i + 1}`, id: x.id, market: groupOf(x.id), pick: x.id, label: x.id, p: x.p, odds: fairOdds(x.p), about: explain(x.id, home, away) }));

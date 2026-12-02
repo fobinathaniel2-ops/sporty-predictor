@@ -10,10 +10,10 @@
 const accuracy = require('./accuracy');
 const engine = require('./engine');
 const quality = require('./quality');
+const metrics = require('./metrics');
 
 // Simple, low-noise markets only (no correct score, HT/FT, BTTS, early payout).
-const SAFE = new Set(['1', '2', '1X', 'X2', '12', 'DNB 1', 'DNB 2', 'Over 0.5', 'Over 1.5', 'Under 3.5', 'Under 4.5', 'Under 5.5', 'Home Over 0.5', 'Away Over 0.5', 'AH Home +1.5', 'AH Away +1.5', 'Goals 0-1', 'BTTS Yes', 'BTTS No']);
-SAFE.delete('Goals 0-1'); // a low-scoring pick is never 'safe'
+const SAFE = new Set(['1', '2', '1X', 'X2', '12', 'DNB 1', 'DNB 2', 'Over 0.5', 'Over 1.5', 'Under 3.5', 'Under 4.5']);
 // If the AI's pick is on the left, it also backs everything listed on the right.
 const IMPLIES = { 1: ['1X', '12', 'DNB 1'], 2: ['X2', '12', 'DNB 2'], 'DNB 1': ['1X'], 'DNB 2': ['X2'], 'Over 2.5': ['Over 1.5', 'Over 0.5'], 'Over 1.5': ['Over 0.5'], 'Under 2.5': ['Under 3.5', 'Under 4.5'], 'Under 3.5': ['Under 4.5'] };
 const SIDE = { 1: 'H', '1X': 'H', 'DNB 1': 'H', 2: 'A', X2: 'A', 'DNB 2': 'A' }; // which team a pick backs
@@ -93,6 +93,8 @@ function buildCalibration(d, includeDemo) {
 function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
   const weak = weakMarkets(d);
   const C = buildCalibration(d, includeDemo);
+  // competitions where the model's own 1X2 chances have been WORSE than a simple baseline (at least 20 completed matches) are skipped
+  const weakLeagues = new Set(metrics.distribution(d, { includeDemo }).byLeague.filter((l) => l.n >= 20 && l.skill != null && l.skill < 0).map((l) => l.code));
   const acc = accuracy.compute(d, { includeDemo });
   const oc = overconfidence(acc);
   const minP = Math.min(0.85, BASE_MIN + oc.gap);
@@ -107,6 +109,7 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
     if (!p || !p.pm || p.late || p.void || p.web) continue;
     if (!includeDemo && d.leagues[m.league]?.demo) continue;
     considered++;
+    if (weakLeagues.has(m.league)) continue;
     if (p.confidence === 'Low') continue; // too little data, or the model is not clear
     const pl = p.context?.played;
     if (pl && Math.min(pl.home || 0, pl.away || 0) < MIN_PLAYED) continue; // young season / new team: not enough to trust
@@ -143,7 +146,7 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
   const comb = picks.reduce((a, x) => a * x.p, 1);
   return {
     slip: { ids: slip, combined: slip.length ? +comb.toFixed(4) : null, odds: slip.length ? +(1 / comb).toFixed(2) : null },
-    from, to, considered, minP, calibrated: C.enough, calibrationMatches: C.matches, droppedMarkets: [...weak], overconfident: oc.gap > 0.03, history: { verified: acc.best.total, hitRate: acc.best.accuracy },
+    from, to, considered, minP, skippedLeagues: [...weakLeagues].map((c) => d.leagues[c]?.name || c), calibrated: C.enough, calibrationMatches: C.matches, droppedMarkets: [...weak], overconfident: oc.gap > 0.03, history: { verified: acc.best.total, hitRate: acc.best.accuracy },
     picks: picks.slice(0, MAX_PICKS).map(({ score, ...x }) => x),
   };
 }

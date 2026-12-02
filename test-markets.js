@@ -40,4 +40,8 @@ assert.strictEqual(S('EH X (-1)', [2, 1]), true); assert.strictEqual(S('2H 1', [
 assert.strictEqual(S('Home Win Both Halves', [2, 1], [1, 0]), false); assert.strictEqual(S('Home Win Both Halves', [2, 0], [1, 0]), true);
 assert.strictEqual(S('HT 1', [2, 1], null), null); assert.strictEqual(S('Goals 6+', [4, 2]), true); assert.strictEqual(S('1X & Under 3.5', [1, 1]), true);
 assert.strictEqual(S('BTTS Both Halves', [2, 2], [1, 1]), true);
+// picks shown to people come only from markets a bettor recognises
+{ const pm = engine.__marketProbs(1.5, 1.1, 0.44, { home: 0.45, draw: 0.27, away: 0.28 }).pm;
+  const ids = [...engine.candidates(pm, 'H', 'A'), ...engine.highCandidates(pm, 'H', 'A')].map((c) => c.id);
+  assert.ok(ids.length > 5 && !ids.some((i) => /^(Home|Away) (Over|Under)|Both Halves|^HT X|^12 &|Clean Sheet|^AH |^EH |by \d/.test(i)), `obscure market in picks: ${ids.join(', ')}`); }
 console.log(`OK ${checked} market probabilities match their settlement rules`);
