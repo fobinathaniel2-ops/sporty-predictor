@@ -147,6 +147,12 @@ const accuracy = require('./accuracy');
     const kept = r2.picks.find((x) => x.matchId === fin.id);
     assert(kept && kept.started && kept.result === engine.settleId('Over 0.5', fin.ft, fin.ht), 'a started pick stays on the slip with its result');
   }
+  { // data quality + model-quality metrics are exposed
+    const hq = (await get('/api/health')).body; assert(hq.dataQuality && typeof hq.dataQuality.duplicates.count === 'number', 'health reports data quality');
+    const ac = (await get('/api/accuracy')).body; assert(ac.dist && ac.dist.model !== undefined && Array.isArray(ac.dist.byLeague), 'accuracy reports Brier/log loss vs baseline');
+    const anyM = Object.values(dbm.data().matches).find((x) => dbm.data().predictions[x.id]);
+    const mv = (await get(`/api/match/${anyM.id}`)).body; assert(mv.quality && mv.quality.availability.xg.available === false && Array.isArray(mv.quality.checks), 'match page carries a quality report');
+  }
   const an = (await get('/api/analyst')).body; assert(an.picks.length > 0);
   const se = (await get('/api/search?q=river')).body; assert(se.teams.some((t) => /River/.test(t.name)) && se.fixtures.length > 0);
   assert.strictEqual((await get('/api/search?q=r')).body.teams.length, 0);

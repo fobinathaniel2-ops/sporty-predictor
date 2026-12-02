@@ -18,6 +18,13 @@ export default function Health() {
               <p className="sm muted" style={{ marginTop: 6 }}>{c.detail}</p>
               {c.quota && c.quota.cap > 0 && <div style={{ marginTop: 8, height: 6, borderRadius: 4, background: 'rgba(255,255,255,.08)' }}><div style={{ width: `${Math.min(100, ((c.quota.used || 0) / c.quota.cap) * 100)}%`, height: 6, borderRadius: 4, background: 'var(--g)' }} /></div>}
             </div>))}
+          {h.dataQuality && (
+            <div className="card">
+              <h4 className="muted" style={{ marginBottom: 6 }}>DATA QUALITY</h4>
+              <div className="grid g4">{[['Fixtures', h.dataQuality.fixtures], ['Duplicates', h.dataQuality.duplicates.count], ['Conflicts', h.dataQuality.conflicts.count], ['Missing scores', h.dataQuality.missing.count], ['Overdue results', h.dataQuality.stale.count], ['Orphan picks', h.dataQuality.orphanPredictions]].map(([k, v]) => <div className="tile" key={k}><div className="v">{v}</div><div className="l">{k}</div></div>)}</div>
+              <p className="xs muted" style={{ marginTop: 8 }}>Fixtures by source: {Object.entries(h.dataQuality.bySource).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none'}</p>
+              {[...h.dataQuality.conflicts.sample, ...h.dataQuality.duplicates.sample.map((x) => ({ match: x.match, detail: `Possible duplicate (${x.sources.join(' and ')})` })), ...h.dataQuality.missing.sample, ...h.dataQuality.stale.sample].slice(0, 8).map((x, i) => <p key={i} className="xs" style={{ padding: '4px 0', borderTop: '1px solid var(--line)' }}><b>{x.match}</b><br /><span className="muted">{x.detail}</span></p>)}
+            </div>)}
           <div className="grid g4">{Object.entries(h.counts).map(([k, v]) => <div className="tile" key={k}><div className="v">{v}</div><div className="l">{k}</div></div>)}</div>
           <div className="card"><h4 className="muted" style={{ marginBottom: 6 }}>RECENT ERRORS</h4>
             {h.errors.length ? h.errors.map((e, i) => <p key={i} className="xs" style={{ padding: '4px 0' }}><span className="muted">{new Date(e.at).toLocaleString()} · {e.source}</span><br />{e.message}</p>) : <p className="sm muted">No recent errors.</p>}

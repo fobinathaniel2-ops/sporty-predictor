@@ -9,6 +9,7 @@ const pipeline = require('./pipeline');
 const accuracy = require('./accuracy');
 const ai = require('./ai');
 const engine = require('./engine');
+const quality = require('./quality');
 const stats = require('./stats');
 const comps = require('./competitions');
 const sports = require('./sports');
@@ -111,6 +112,15 @@ route('GET', /^\/api\/status$/, () => {
   };
 });
 
+let scanMemo = null;
+function qualityScan() {
+  if (!scanMemo || Date.now() - scanMemo.at > 60000) {
+    const sc = quality.scan(d()); // duplicate/conflict scan is cheap but not free: reuse it for a minute
+    scanMemo = { at: Date.now(), sc, dupIds: new Set(sc.duplicates.sample.flatMap((x) => x.ids)) };
+  }
+  return scanMemo;
+}
+
 /** One screen for the owner: is every part working? Cheap (no outside calls). */
 route('GET', /^\/api\/health$/, () => {
   const dd = d(), now = Date.now(), run = dd.meta.lastRun || null, ageMin = (iso) => (iso ? Math.round((now - new Date(iso)) / 60000) : null);
@@ -129,7 +139,7 @@ route('GET', /^\/api\/health$/, () => {
   ];
   const errors = dd.apiLogs.filter((l) => l.level === 'error').slice(0, 5).map((l) => ({ at: l.at, source: l.source, message: String(l.message).slice(0, 200) }));
   return { at: new Date().toISOString(), version: require('./package.json').version, overall: checks.some((c) => c.level === 'bad') ? 'bad' : checks.some((c) => c.level === 'warn') ? 'warn' : 'ok',
-    checks, counts: { matches: Object.keys(dd.matches).length, predictions: Object.keys(dd.predictions).length, leagues: Object.keys(dd.leagues).length, teams: Object.keys(dd.teams).length }, errors };
+    checks, dataQuality: qualityScan().sc, counts: { matches: Object.keys(dd.matches).length, predictions: Object.keys(dd.predictions).length, leagues: Object.keys(dd.leagues).length, teams: Object.keys(dd.teams).length }, errors };
 });
 
 
@@ -278,6 +288,7 @@ route('GET', /^\/api\/match\/([\w-]+)$/, async (req, res, [id]) => {
     form: { home: { form: rh.form, recent: rh.recent.map((r) => ({ ...r, opp: teamView(r.opp) })), home: rh.home, away: rh.away }, away: { form: ra.form, recent: ra.recent.map((r) => ({ ...r, opp: teamView(r.opp) })), home: ra.home, away: ra.away } },
     standings: { home: await pos(m.home), away: await pos(m.away) },
     analysis: an,
+    quality: quality.assess(d(), m, p, { dup: qualityScan().dupIds.has(m.id) }),
   };
 });
 
@@ -412,6 +423,7 @@ function cleanPrefs(b = {}) {
   return {
     favTeams: list(b.favTeams, 40, /^[\w-]{1,24}$/), favLeagues: list(b.favLeagues, 40, /^[\w-]{2,40}$/),
     dataSaver: !!b.dataSaver, reduceMotion: !!b.reduceMotion, timeFormat: b.timeFormat === '12h' ? '12h' : '24h',
+    theme: ['dark', 'light'].includes(b.theme) ? b.theme : 'system',
     oddsFormat: b.oddsFormat === 'fractional' ? 'fractional' : 'decimal',
     tz: typeof b.tz === 'string' && /^(auto|UTC|[A-Za-z_]+\/[A-Za-z_+\-0-9]+(\/[A-Za-z_+\-0-9]+)?)$/.test(b.tz) ? b.tz : 'auto',
     startPage: ['home', 'fixtures', 'live', 'matches', 'leagues', 'ai'].includes(b.startPage) ? b.startPage : 'home',

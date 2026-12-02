@@ -82,11 +82,24 @@ const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
 export const NOTIFY_DEFAULT = { on: false, scope: 'favourites', types: { goal: true, kickoff: true, fulltime: true, result: true, soon: true } };
-const DEFAULTS = { favTeams: [], favLeagues: [], dataSaver: false, reduceMotion: false, timeFormat: '24h', oddsFormat: 'decimal', tz: 'auto', startPage: 'home', notify: NOTIFY_DEFAULT };
+const DEFAULTS = { favTeams: [], favLeagues: [], dataSaver: false, reduceMotion: false, timeFormat: '24h', theme: 'system', oddsFormat: 'decimal', tz: 'auto', startPage: 'home', notify: NOTIFY_DEFAULT };
 
 export function AppProvider({ children }) {
   const [prefs, setPrefsState] = useState(() => ({ ...DEFAULTS, ...store.get('sp_prefs', {}) }));
   const { data: status, error: statusError, reload } = useApi('/api/status', { poll: 60000 });
+  useEffect(() => { // theme: system, dark or light; mirrored to localStorage so the page paints correctly before React loads
+    const apply = () => {
+      const t = prefs.theme || 'system';
+      const light = t === 'light' || (t === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+      const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', light ? '#f3f5f9' : '#070b10');
+    };
+    try { localStorage.setItem('sp_theme', prefs.theme || 'system'); } catch (e) { /* private mode */ }
+    apply();
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    mq.addEventListener?.('change', apply);
+    return () => mq.removeEventListener?.('change', apply);
+  }, [prefs.theme]);
   setFormat(prefs); // display settings apply to every formatter before children render
   const saveTimer = useRef(null);
   const [toast, setToast] = useState(null);

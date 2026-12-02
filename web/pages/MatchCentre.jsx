@@ -125,6 +125,27 @@ function Markets({ groups, bestId }) {
   );
 }
 
+const QCOL = { ok: 'ok', warn: 'Medium', missing: 'bad', conflict: 'bad' };
+function QualityCard({ q }) {
+  if (!q) return null;
+  const av = q.availability, when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'n/a');
+  const na = [['Expected goals (xG)', av.xg], ['Injuries', av.injuries], ['Suspensions', av.suspensions]];
+  return (
+    <div className="card">
+      <h3 style={{ marginBottom: 6 }}>Data and evidence</h3>
+      <div className="xs muted" style={{ lineHeight: 1.7 }}>
+        Fixture: <b>{q.source.fixture}</b>{q.source.verified ? '' : ' (unverified)'}<br />
+        Prediction: {q.source.prediction || 'none yet'}<br />
+        Competition stats updated {when(q.updated.competitionStats)} · prediction updated {when(q.updated.prediction)}
+      </div>
+      <div style={{ marginTop: 8 }}>{q.checks.map((c) => <div key={c.key} className="between sm" style={{ padding: '5px 0', borderTop: '1px solid var(--line)', gap: 8 }}><span className="xs">{c.detail}</span><Tag kind={QCOL[c.status] || 'Medium'}>{c.status === 'ok' ? 'OK' : c.status === 'warn' ? 'Check' : 'Missing'}</Tag></div>)}</div>
+      <h4 className="muted" style={{ margin: '12px 0 4px' }}>NOT AVAILABLE FROM OUR DATA</h4>
+      {na.map(([name, x]) => <p key={name} className="xs muted" style={{ margin: '3px 0' }}><b>{name}:</b> {x.note}</p>)}
+      <p className="xs dim" style={{ marginTop: 8 }}>Missing information is never filled in by the AI. Chances are estimates, not guarantees.</p>
+    </div>
+  );
+}
+
 function TeamStatsCard({ m, ts }) {
   if (!ts?.home || !ts?.away) return null;
   const h = ts.home, a = ts.away, P = (x) => (x == null ? null : Math.round(x * 100));
@@ -164,6 +185,7 @@ function Summary({ d }) {
         </div>
       </div>
       <TeamStatsCard m={m} ts={p.context?.teamStats} />
+      <QualityCard q={d.quality} />
       {p.research?.notes?.length > 0 && (
         <div className="card">
           <h3 className="row" style={{ marginBottom: 8 }}><Icon name="news" size={18} className="g" />Team news from web search</h3>
@@ -331,7 +353,8 @@ export default function MatchCentre({ id, tab }) {
       <Async q={q} skeleton={<><Skel h={210} r={24} /><div style={{ height: 14 }} /><SkelList n={3} /></>}>{(d) => (
         <>
           <Header m={d.match} standings={d.standings} />
-          {d.match.prediction && <><PickBanner p={d.match.prediction} /><CompareBlock p={d.match.prediction} /><ShareButton m={d.match} p={d.match.prediction} /></>}
+          {d.quality?.abstain?.abstain && <Note info><b>Not enough reliable evidence.</b> {d.quality.abstain.reasons.join('. ')}. Treat any pick below as low trust; it is left out of Recommended picks.</Note>}
+      {d.match.prediction && <><PickBanner p={d.match.prediction} /><CompareBlock p={d.match.prediction} /><ShareButton m={d.match} p={d.match.prediction} /></>}
           <div style={{ margin: '14px 0 0' }}><Seg value={t} onChange={(v) => setQuery('tab', v === 'summary' ? '' : v)} options={TABS} /></div>
           {t === 'summary' && <Summary d={d} />}{t === 'timeline' && <Timeline d={d} />}{t === 'stats' && <Stats d={d} />}
           {t === 'lineups' && <Lineups d={d} />}{t === 'h2h' && <H2H d={d} />}{t === 'ai' && <AI d={d} />}

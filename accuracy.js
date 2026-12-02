@@ -69,6 +69,7 @@ function compute(d, { includeDemo }) {
   const order = (a, b) => ['High', 'Medium', 'Low'].indexOf(a.key) - ['High', 'Medium', 'Low'].indexOf(b.key);
   return {
     includesDemo: includeDemo, matchesVerified: preds.length, unverified,
+    dist: require('./metrics').distribution(d, { includeDemo }),
     pending: Object.values(d.predictions).filter((p) => !p.settled).length,
     best: { ...best, incorrect: best.total - best.correct, accuracy: pct(best.correct, best.total) },
     ai: { ...ai, accuracy: pct(ai.correct, ai.total) },

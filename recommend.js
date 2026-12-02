@@ -9,6 +9,7 @@
  */
 const accuracy = require('./accuracy');
 const engine = require('./engine');
+const quality = require('./quality');
 
 // Simple, low-noise markets only (no correct score, HT/FT, BTTS, early payout).
 const SAFE = new Set(['1', '2', '1X', 'X2', '12', 'DNB 1', 'DNB 2', 'Over 0.5', 'Over 1.5', 'Under 3.5', 'Under 4.5', 'Under 5.5', 'Home Over 0.5', 'Away Over 0.5', 'AH Home +1.5', 'AH Away +1.5', 'Goals 0-1', 'BTTS Yes', 'BTTS No']);
@@ -109,6 +110,7 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
     if (p.confidence === 'Low') continue; // too little data, or the model is not clear
     const pl = p.context?.played;
     if (pl && Math.min(pl.home || 0, pl.away || 0) < MIN_PLAYED) continue; // young season / new team: not enough to trust
+    if (quality.assess(d, m, p, { now }).abstain.abstain) continue; // evidence too thin, unverified fixture or stale data
     let best = null;
     for (const id of SAFE) {
       if (weak.has(id)) continue;

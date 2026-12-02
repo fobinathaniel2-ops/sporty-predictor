@@ -47,3 +47,8 @@ Browsers need HTTPS for push: the Vercel address works; on Termux alerts work in
 ## v10.2: safer recommended picks
 - Recommended picks are calibrated against the site's own verified results (every finished match tests every safe market), need 8+ matches of data for both teams, and are dropped if recent form or Gemini points the other way.
 - Channel slips were removed.
+
+## v11: analytics platform upgrade
+- `metrics.js`: Brier score and log loss of the full 1X2 distribution vs a "league base rates" baseline (completed matches only).
+- `quality.js`: source identification, freshness, duplicate/conflict/missing-data detection, abstain rules, and explicit "not available" labels (xG, injuries, suspensions).
+- Light, dark and automatic themes (Settings).

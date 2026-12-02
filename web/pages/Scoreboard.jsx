@@ -37,6 +37,22 @@ export default function Scoreboard() {
             </div>
             {lowSample && <Note>Only {a.best.total} verified picks so far. That is too few to tell skill from luck, so read these as early signs.</Note>}
             <Note info><b>Confidence labels:</b> High means our chance for the pick is 78% or more, Medium 62-78%, Low below 62% (or when a team has played fewer than 5 matches in our data). The label says how likely the pick is, not that it will win. High picks lose too.</Note>
+            {a.dist?.n > 0 && (
+              <div className="card">
+                <h4 className="muted" style={{ marginBottom: 4 }}>HOW GOOD ARE THE PROBABILITIES?</h4>
+                <p className="xs muted" style={{ marginBottom: 8 }}>Home/draw/away chances before kick-off, on {a.dist.n} completed matches. Lower Brier score and log loss are better. The baseline only knows each league's usual home/draw/away rates from earlier matches.</p>
+                <div className="grid g3">
+                  <div className="tile"><div className="v num">{a.dist.model.brier}</div><div className="l">Model Brier (baseline {a.dist.baseline.brier})</div></div>
+                  <div className="tile"><div className="v num">{a.dist.model.logLoss}</div><div className="l">Model log loss (baseline {a.dist.baseline.logLoss})</div></div>
+                  <div className="tile"><div className="v num">{a.dist.skill > 0 ? '+' : ''}{Math.round(a.dist.skill * 100)}%</div><div className="l">{a.dist.skill > 0 ? 'Better than baseline' : a.dist.skill < 0 ? 'Worse than baseline' : 'Same as baseline'}</div></div>
+                </div>
+                <p className="xs muted" style={{ marginTop: 8 }}>Outcome accuracy: model {a.dist.model.accuracy}% vs baseline {a.dist.baseline.accuracy}%. {a.dist.n < 100 ? 'The sample is small, so these numbers can still move a lot.' : ''}</p>
+                {a.dist.byLeague.length > 1 && a.dist.byLeague.map((l) => (
+                  <div key={l.code} className="between sm" style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
+                    <span>{l.name} <span className="muted xs">{l.n} matches{l.n < 20 ? ' · small sample' : ''}</span></span>
+                    <span className="num xs">Brier {l.model.brier} vs {l.baseline.brier}</span>
+                  </div>))}
+              </div>)}
             {a.slips?.days > 0 && (
               <div className="card">
                 <h4 className="muted" style={{ marginBottom: 4 }}>DAILY SLIP RECORD</h4>
