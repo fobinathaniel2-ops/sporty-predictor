@@ -115,7 +115,7 @@ function teamStyle(model, id, kickoff) {
   return {
     rest, busy, n,
     scoreRate: rate((x) => x.gf > 0), concedeRate: rate((x) => x.ga > 0), cleanSheet: rate((x) => x.ga === 0), failToScore: rate((x) => x.gf === 0),
-    btts: rate((x) => x.gf > 0 && x.ga > 0), over25: rate((x) => x.gf + x.ga >= 3), over15: rate((x) => x.gf + x.ga >= 2),
+    btts: rate((x) => x.gf > 0 && x.ga > 0), over25: rate((x) => x.gf + x.ga >= 3), over15: rate((x) => x.gf + x.ga >= 2), over35: rate((x) => x.gf + x.ga >= 4),
     gf: n ? r.reduce((s, x) => s + x.gf, 0) / n : null, ga: n ? r.reduce((s, x) => s + x.ga, 0) / n : null,
   };
 }
@@ -349,7 +349,7 @@ function marketProbs(lh, la, share, elo1x2) {
   return { pm, summary: summarize(m), draw };
 }
 
-const slim = (x) => x && { rest: x.rest == null ? null : +x.rest.toFixed(1), busy: x.busy, n: x.n, goalsFor: x.gf == null ? null : +x.gf.toFixed(2), goalsAgainst: x.ga == null ? null : +x.ga.toFixed(2), cleanSheet: x.cleanSheet == null ? null : +x.cleanSheet.toFixed(2), btts: x.btts == null ? null : +x.btts.toFixed(2), over25: x.over25 == null ? null : +x.over25.toFixed(2) };
+const slim = (x) => x && { rest: x.rest == null ? null : +x.rest.toFixed(1), busy: x.busy, n: x.n, goalsFor: x.gf == null ? null : +x.gf.toFixed(2), goalsAgainst: x.ga == null ? null : +x.ga.toFixed(2), cleanSheet: x.cleanSheet == null ? null : +x.cleanSheet.toFixed(2), btts: x.btts == null ? null : +x.btts.toFixed(2), over25: x.over25 == null ? null : +x.over25.toFixed(2), over15: x.over15 == null ? null : +x.over15.toFixed(2), over35: x.over35 == null ? null : +x.over35.toFixed(2) };
 
 function predict(model, homeId, awayId, opts = {}) {
   const { Lh, La } = model;
@@ -462,13 +462,13 @@ function livePredict(model, homeId, awayId, score, minute) {
 // Markets people recognise on a betting app. Main and higher-odds picks come only from these; the other markets stay on the match page.
 const FAMILIAR = (id) =>
   /^(1|X|2|1X|X2|12|DNB 1|DNB 2)$/.test(id) || /^(Over|Under) [1-4]\.5$/.test(id) || /^BTTS (Yes|No)$/.test(id) || id === 'BTTS & Over 2.5'
-  || /^(1|2|1X|X2) & (Over 1\.5|Over 2\.5|Under 3\.5)$/.test(id) || /^HT (1|X|2)$/.test(id) === false && /^(HT) Over (0|1)\.5$/.test(id);
+  || /^(1|2|1X|X2) & (Over 1\.5|Over 2\.5|Under 3\.5)$/.test(id); // no half-time picks: half-time scores are not always available to settle them
 // Families the main pick may come from. Handicaps, margins, second-half and similar markets are used for the higher-odds pick.
-const MAIN = new Set(['Match result', 'Double chance', 'Draw no bet', 'Goals', 'BTTS', 'Combinations', 'Half-time']);
+const MAIN = new Set(['Match result', 'Double chance', 'Draw no bet', 'Goals', 'BTTS', 'Combinations']);
 function candidates(pm, home, away) {
   const all = Object.entries(pm).map(([id, p]) => ({ id, p }));
   const main = all.filter((x) => MAIN.has(groupOf(x.id)) && FAMILIAR(x.id) && !/^(HT|2H) Under/.test(x.id) && !/ (Odd|Even)$/.test(x.id));
-  let c = main.filter((x) => x.p >= 0.5 && x.p <= 0.9).sort((a, b) => b.p - a.p);
+  let c = main.filter((x) => x.p >= 0.5 && x.p <= 0.84).sort((a, b) => b.p - a.p);
   if (!c.length) c = all.sort((a, b) => b.p - a.p).slice(0, 3);
   const per = {}; // at most 2 per market family, so the list is not 12 versions of the same idea
   c = c.filter((x) => (per[groupOf(x.id)] = (per[groupOf(x.id)] || 0) + 1) <= 2);

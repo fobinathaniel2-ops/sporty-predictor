@@ -13,11 +13,13 @@ const quality = require('./quality');
 const metrics = require('./metrics');
 
 // Simple, low-noise markets only (no correct score, HT/FT, BTTS, early payout).
-const SAFE = new Set(['1', '2', '1X', 'X2', '12', 'DNB 1', 'DNB 2', 'Over 0.5', 'Over 1.5', 'Under 3.5', 'Under 4.5']);
+// FIRM picks: simple markets a bettor knows, chosen to be reliable first and still pay a little more than the near-certain 1.1 picks.
+const SAFE = new Set(['1', '2', '1X', 'X2', 'DNB 1', 'DNB 2', 'Over 1.5', 'Under 3.5']);
+const FIRM_MAX = 0.84; // above this the pick pays almost nothing (fair odds under about 1.2)
 // If the AI's pick is on the left, it also backs everything listed on the right.
 const IMPLIES = { 1: ['1X', '12', 'DNB 1'], 2: ['X2', '12', 'DNB 2'], 'DNB 1': ['1X'], 'DNB 2': ['X2'], 'Over 2.5': ['Over 1.5', 'Over 0.5'], 'Over 1.5': ['Over 0.5'], 'Under 2.5': ['Under 3.5', 'Under 4.5'], 'Under 3.5': ['Under 4.5'] };
 const SIDE = { 1: 'H', '1X': 'H', 'DNB 1': 'H', 2: 'A', X2: 'A', 'DNB 2': 'A' }; // which team a pick backs
-const BASE_MIN = 0.76, MAX_P = 0.93, MAX_PICKS = 60; // minimum chance a pick must have AFTER calibration
+const BASE_MIN = 0.70, MAX_P = 0.93, MAX_PICKS = 60; // minimum chance AFTER calibration. 70% to 84% means fair odds of roughly 1.2 to 1.45
 const MIN_PLAYED = 8; // both teams need at least this many matches in our data
 const K_POOL = 30, K_ID = 20, MIN_HISTORY = 40;
 
@@ -90,6 +92,21 @@ function buildCalibration(d, includeDemo) {
   return { cal, enough, matches };
 }
 
+/**
+ * Second, independent evidence from the teams' own recent matches (last 10), separate from the Poisson model.
+ * A pick is only 'firm' when this evidence points the same way.
+ */
+function supported(id, p) {
+  const ts = p.context?.teamStats, f = p.context?.form;
+  if (!ts?.home || !ts?.away || ts.home.n < 6 || ts.away.n < 6) return false;
+  const H = ts.home, A = ts.away, avg = (a, b) => (a != null && b != null ? (a + b) / 2 : null);
+  if (id === 'Over 1.5') return (avg(H.over15, A.over15) ?? 0) >= 0.7;
+  if (id === 'Under 3.5') return (avg(H.over35, A.over35) ?? 1) <= 0.3;
+  if (!f || f.home == null || f.away == null) return false;
+  const side = SIDE[id], d = side === 'H' ? f.home - f.away : f.away - f.home; // recent points per game in this pick's favour
+  return id.startsWith('DNB') || id === '1' || id === '2' ? d >= 0.3 : d >= -0.3; // double chance only needs "not clearly worse"
+}
+
 function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
   const weak = weakMarkets(d);
   const C = buildCalibration(d, includeDemo);
@@ -97,7 +114,7 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
   const weakLeagues = new Set(metrics.distribution(d, { includeDemo }).byLeague.filter((l) => l.n >= 20 && l.skill != null && l.skill < 0).map((l) => l.code));
   const acc = accuracy.compute(d, { includeDemo });
   const oc = overconfidence(acc);
-  const minP = Math.min(0.85, BASE_MIN + oc.gap);
+  const minP = Math.min(0.8, BASE_MIN + oc.gap);
   const lo = new Date(from).getTime(), hi = new Date(to).getTime();
   const picks = [];
   let considered = 0;
@@ -118,9 +135,10 @@ function recommend(d, { from, to, now = Date.now(), includeDemo = false }) {
     for (const id of SAFE) {
       if (weak.has(id)) continue;
       const raw = p.pm[id];
-      if (raw == null || raw > MAX_P) continue;
+      if (raw == null) continue;
       const v = C.cal(id, raw);
-      if (v < minP) continue;
+      if (v < minP || v > FIRM_MAX) continue;
+      if (!supported(id, p)) continue; // the team statistics must back the pick, not only the model
       if (!best || v > best.p) best = { id, p: v, raw };
     }
     if (!best) continue;

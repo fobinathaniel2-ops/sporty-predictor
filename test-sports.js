@@ -116,7 +116,7 @@ global.fetch = async (url, opt) => {
   await sports.sync(sim);
   const settled = pipeline.settleAll(sim);
   assert(settled > 0, `picks settled: ${settled}`);
-  for (const p of Object.values(dbm.data().predictions).filter((x) => x.settled)) assert(typeof p.best.correct === 'boolean');
+  for (const p of Object.values(dbm.data().predictions).filter((x) => x.settled)) assert(typeof p.best.correct === 'boolean' || (/^DNB/.test(p.best.id) && p.actual.result === 'X'), `unsettled pick ${p.best.id} ${JSON.stringify(p.actual)}`);
   const acc = require('./accuracy').compute(dbm.data(), { includeDemo: false });
   assert(acc.basketballPicks === undefined, 'no basketball accuracy');
   assert(acc.highOdds.total >= 0);

@@ -1,4 +1,4 @@
-const V = 'sp-v31';
+const V = 'sp-v32';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
